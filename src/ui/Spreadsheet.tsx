@@ -30,6 +30,7 @@ import {
   canPointRef,
   columnHasTags,
   columnTags,
+  completeFn,
   completeTag,
   displayBounds,
   keyAction,
@@ -42,6 +43,8 @@ import {
   selRanges,
   selRows,
   single,
+  fnSuggestions,
+  fnToken,
   tagSuggestions,
   tagToken,
   toDisplay,
@@ -64,6 +67,12 @@ import { useWorkbook } from "./useWorkbook.ts";
 
 export type { SpreadsheetProps } from "./types.ts";
 
+/** Initial highlighted suggestion: first match once a name or tag is being typed. */
+function sugStart(text: string, caret: number, asTags: boolean): number {
+  if (text.startsWith("=")) return fnToken(text, caret)?.token ? 0 : -1;
+  return asTags && tagToken(text, caret).token ? 0 : -1;
+}
+
 /** An in-progress cell edit. */
 export interface Edit {
   sheetId: string;
@@ -79,7 +88,7 @@ export interface Edit {
   tags: string[] | null;
   /** Span of the reference inserted by clicking (replaced while dragging). */
   point: [number, number] | null;
-  /** Highlighted tag suggestion, -1 for none. */
+  /** Highlighted suggestion (function name or tag), -1 for none. */
   sug: number;
   /** Suggestions dismissed with Escape (until the text changes). */
   hide?: boolean;
@@ -313,7 +322,7 @@ export class Ctl implements UiController {
       enter: text !== undefined,
       tags: asTags ? columnTags(s, col) : null,
       point: null,
-      sug: asTags && tagToken(t, t.length).token ? 0 : -1,
+      sug: sugStart(t, t.length, asTags),
     };
     if (src === "cell") this.caret = t.length;
     this.update();
@@ -366,7 +375,7 @@ export class Ctl implements UiController {
     e.caret = caret;
     e.point = null;
     e.hide = false;
-    e.sug = e.tags && tagToken(text, caret).token ? 0 : -1;
+    e.sug = sugStart(text, caret, e.tags !== null);
     this.update();
   }
 
@@ -380,13 +389,16 @@ export class Ctl implements UiController {
 
   sugs(): string[] {
     const e = this.edit;
-    return e?.tags && !e.hide ? tagSuggestions(e.text, e.caret, e.tags) : [];
+    if (!e || e.hide) return [];
+    if (e.text.startsWith("=")) return fnSuggestions(e.text, e.caret);
+    return e.tags ? tagSuggestions(e.text, e.caret, e.tags) : [];
   }
 
-  complete(tag: string): void {
+  /** Accepts a suggestion: a function name in a formula, else a tag. */
+  complete(item: string): void {
     const e = this.edit;
     if (!e) return;
-    const r = completeTag(e.text, e.caret, tag);
+    const r = (e.text.startsWith("=") ? completeFn : completeTag)(e.text, e.caret, item);
     e.text = r.text;
     e.caret = this.caret = r.caret;
     e.sug = -1;

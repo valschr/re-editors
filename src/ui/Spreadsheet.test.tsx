@@ -483,6 +483,48 @@ describe("tags", () => {
   });
 });
 
+describe("function autocomplete", () => {
+  const names = () => screen.queryAllByRole("option").map((o) => o.textContent);
+
+  test('"=" lists every function; typing narrows it; Enter inserts NAME(', () => {
+    const { key, editor, input } = setup([{ op: "set", range: "A1", values: [[2], [4]] }]);
+    key("ArrowDown");
+    key("ArrowDown");
+    key("=");
+    expect(names()).toContain("AVG");
+    expect(names().length).toBeGreaterThan(40);
+    // Nothing is highlighted yet, so Enter would commit; type to narrow.
+    type(editor()!, "=av");
+    expect(names()).toEqual(["AVERAGE", "AVERAGEIF", "AVG"]);
+    fireEvent.keyDown(editor()!, { key: "ArrowDown" });
+    fireEvent.keyDown(editor()!, { key: "ArrowDown" });
+    fireEvent.keyDown(editor()!, { key: "Enter" });
+    expect(editor()!.value).toBe("=AVG(");
+    expect(names()).toEqual([]);
+    type(editor()!, "=AVG(A1:A2)");
+    fireEvent.keyDown(editor()!, { key: "Enter" });
+    expect(input("A3")).toBe("=AVG(A1:A2)");
+  });
+
+  test("Tab and click complete; references and Escape close the list", () => {
+    const { key, editor } = setup();
+    key("=");
+    type(editor()!, "=SUM(A1,ro");
+    fireEvent.keyDown(editor()!, { key: "Tab" });
+    expect(editor()!.value).toBe("=SUM(A1,ROUND(");
+    type(editor()!, "=A1+m");
+    fireEvent.mouseDown(screen.getByRole("option", { name: "MAX" }));
+    expect(editor()!.value).toBe("=A1+MAX(");
+    type(editor()!, "=A1");
+    expect(names()).toEqual([]);
+    type(editor()!, "=s");
+    expect(names().length).toBeGreaterThan(0);
+    fireEvent.keyDown(editor()!, { key: "Escape" });
+    expect(names()).toEqual([]);
+    expect(editor()!.value).toBe("=s");
+  });
+});
+
 describe("filtered and sorted views act on displayed rows only", () => {
   // Sorted Z→A the display is: 1 H, 4 c, 2 b, 3 a.
   const sorted: Op[] = [

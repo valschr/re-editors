@@ -10,6 +10,7 @@ import {
   splitTags,
   type Workbook,
 } from "../core/index.ts";
+import { FUNCTION_NAMES } from "../formula/index.ts";
 import type { Selection } from "./types.ts";
 
 /** The rows and columns shown: `order` holds stored rows in display order (null = identity). */
@@ -303,6 +304,37 @@ export function completeTag(
   const before = text.slice(0, start) + (start > 0 ? " " : "") + tag;
   const after = end < text.length ? text.slice(end) : ", ";
   return { text: before + after, caret: before.length + (end < text.length ? 0 : 2) };
+}
+
+/**
+ * The function name being typed at the caret in a formula: letters right
+ * after "=", an operator, "(", "," or a space, outside quotes, with no
+ * name character after the caret. Just "=" gives an empty token.
+ */
+export function fnToken(text: string, caret: number): { start: number; token: string } | null {
+  if (!text.startsWith("=") || /^[\w.(]/.test(text.slice(caret))) return null;
+  const before = text.slice(0, caret);
+  if (!/^(?:[^"']|"[^"]*"|'[^']*')*$/.test(before)) return null; // inside a quote
+  const m = /(?:^=|[-=(,+*/^&<>\s])([A-Za-z][A-Za-z.]*)?$/.exec(before);
+  if (!m || (!m[1] && caret !== 1)) return null;
+  return { start: caret - (m[1]?.length ?? 0), token: m[1] ?? "" };
+}
+
+/** Function names starting with the token at the caret (all of them right after "="). */
+export function fnSuggestions(text: string, caret: number): string[] {
+  const t = fnToken(text, caret)?.token.toUpperCase();
+  return t === undefined ? [] : FUNCTION_NAMES.filter((f) => f.startsWith(t));
+}
+
+/** Replaces the function token at the caret with `name(`. */
+export function completeFn(
+  text: string,
+  caret: number,
+  name: string,
+): { text: string; caret: number } {
+  const start = fnToken(text, caret)?.start ?? caret;
+  const before = text.slice(0, start) + name + "(";
+  return { text: before + text.slice(caret), caret: before.length };
 }
 
 /** Column containing x, given prefix-sum lefts (length cols + 1). */

@@ -416,6 +416,10 @@
   border-radius: 4px;
   cursor: pointer;
 }
+.ss-fn {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
 .ss-sug:hover,
 .ss-sug.ss-on {
   background: var(--ss-muted);

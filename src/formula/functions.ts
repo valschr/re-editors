@@ -450,4 +450,7 @@ export const FUNCS: Record<string, FnDef> = {
 };
 
 /** Supported function names, sorted. */
+/** AVG: alias of AVERAGE (common outside Excel). */
+FUNCS.AVG = FUNCS.AVERAGE!;
+
 export const FUNCTION_NAMES: readonly string[] = Object.keys(FUNCS).sort();

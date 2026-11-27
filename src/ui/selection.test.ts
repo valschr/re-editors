@@ -6,9 +6,12 @@ import {
   colAt,
   columnHasTags,
   columnTags,
+  completeFn,
   completeTag,
   displayBounds,
   displaySpan,
+  fnSuggestions,
+  fnToken,
   keyAction,
   moveSel,
   nearestShown,
@@ -238,5 +241,34 @@ describe("hidden rows in filtered and sorted views", () => {
     expect(addrText(s(3, 3, 0), sorted)).toBe("A4");
     expect(addrText({ ...s(3, 4), mode: "rows" }, sorted)).toBe("4:5");
     expect(addrText(s(3, 6), plain)).toBe("A4:B7");
+  });
+});
+
+describe("function autocomplete helpers", () => {
+  test("fnToken finds a name being typed in function position", () => {
+    expect(fnToken("=", 1)).toEqual({ start: 1, token: "" });
+    expect(fnToken("=su", 3)).toEqual({ start: 1, token: "su" });
+    expect(fnToken("=A1+ro", 6)).toEqual({ start: 4, token: "ro" });
+    expect(fnToken("=IF(A1, co", 10)).toEqual({ start: 8, token: "co" });
+    expect(fnToken("su", 2)).toBeNull(); // not a formula
+    expect(fnToken("=A1", 3)).toBeNull(); // a reference
+    expect(fnToken("=SUM(", 5)).toBeNull(); // nothing typed after "("
+    expect(fnToken('="su', 4)).toBeNull(); // inside a string
+    expect(fnToken('="a"&su', 7)).toEqual({ start: 5, token: "su" });
+    expect(fnToken("='My Tab'!A1+su", 15)).toEqual({ start: 13, token: "su" });
+    expect(fnToken("='My su", 7)).toBeNull(); // inside a quoted sheet name
+    expect(fnToken("=Tab!su", 7)).toBeNull(); // after a sheet prefix
+    expect(fnToken("=su(", 3)).toBeNull(); // already followed by "("
+  });
+
+  test("fnSuggestions matches by prefix, case-insensitively", () => {
+    expect(fnSuggestions("=av", 3)).toEqual(["AVERAGE", "AVERAGEIF", "AVG"]);
+    expect(fnSuggestions("=zz", 3)).toEqual([]);
+    expect(fnSuggestions("=", 1)).toContain("SUM");
+  });
+
+  test("completeFn replaces the token with NAME(", () => {
+    expect(completeFn("=su", 3, "SUM")).toEqual({ text: "=SUM(", caret: 5 });
+    expect(completeFn("=A1+ro+2", 6, "ROUND")).toEqual({ text: "=A1+ROUND(+2", caret: 10 });
   });
 });

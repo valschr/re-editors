@@ -21,6 +21,7 @@ Agents working on the code must follow these.
 - Tag cells contribute their tags joined with `", "` as their value to formulas,
   filters and CSV. `HASTAG`, `COUNTTAG` and the `hasTag` filter read the tag list.
   Tag matching is case-insensitive.
+- `AVG` is an alias of `AVERAGE` (not an Excel name, but commonly typed).
 - `#NUM!` is added to the error codes (Excel's result for `SQRT(-1)` and similar).
 - A formula whose result is blank displays and reads as `0`, as in Excel.
 - Parse failures: unknown function or name gives `#NAME?`, syntax errors give
@@ -31,7 +32,7 @@ Agents working on the code must follow these.
     close (same text as the op error, `unknownTabMessage` in `core/suggest.ts`).
   - Unknown function: `Did you mean SUM?` when one is within the edit-distance
     threshold, else `(not supported)` plus the supported names with the same
-    first letter. The full list of 44 is not repeated in every message.
+    first letter. The full list of 45 is not repeated in every message.
   - An unquoted multi-word tab name (`=Project Tracker!D7`) gives
     `sheet names with spaces must be quoted: 'Project Tracker'!D7` instead of a
     bare syntax error.

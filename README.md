@@ -262,7 +262,7 @@ Example:
   tag names cannot contain commas.
 - `read` returns values; filter and sort state is in `snapshot()`.
 - Functions (the guide leaves the list out to stay under 400 tokens; an
-  unknown name's error suggests the closest): SUM AVERAGE MIN MAX COUNT COUNTA
+  unknown name's error suggests the closest): SUM AVERAGE AVG MIN MAX COUNT COUNTA
   ROUND ROUNDUP ROUNDDOWN ABS INT MOD POWER SQRT IF IFS AND OR NOT IFERROR SUMIF
   COUNTIF AVERAGEIF VLOOKUP INDEX MATCH CONCAT LEFT RIGHT MID LEN TRIM UPPER
   LOWER TEXTJOIN SUBSTITUTE TODAY NOW DATE YEAR MONTH DAY HASTAG COUNTTAG. Add

@@ -1,6 +1,7 @@
 // oxlint-disable react/immutability, react/refs -- the UI controller is a mutable object by design
 // In-cell editor: an input over the active cell, with formula reference
-// colouring (a mirror behind a transparent-text input) and tag suggestions.
+// colouring (a mirror behind a transparent-text input), and function-name or
+// tag suggestions.
 
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { tagColor } from "../core/index.ts";
@@ -37,6 +38,10 @@ export function CellEditor(p: { c: Ctl; top: number; left: number; width: number
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- mount only
   }, []);
   useCaret(c, input);
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    list.current?.querySelector(".ss-on")?.scrollIntoView?.({ block: "nearest" });
+  });
   useLayoutEffect(() => {
     if (mirror.current && input.current) mirror.current.scrollLeft = input.current.scrollLeft;
   });
@@ -51,6 +56,7 @@ export function CellEditor(p: { c: Ctl; top: number; left: number; width: number
   });
   parts.push(e.text.slice(at));
   const sugs = c.sugs();
+  const fx = e.text.startsWith("=");
   const sheet = c.wb.getSheet(e.sheetId);
   const w = Math.min(Math.max(p.width, e.text.length * 7.5 + 20), 640);
 
@@ -68,8 +74,8 @@ export function CellEditor(p: { c: Ctl; top: number; left: number; width: number
         aria-label="Edit cell"
         spellcheck={false}
         autocomplete="off"
-        role={e.tags ? "combobox" : undefined}
-        aria-expanded={e.tags ? sugs.length > 0 : undefined}
+        role={e.tags || fx ? "combobox" : undefined}
+        aria-expanded={e.tags || fx ? sugs.length > 0 : undefined}
         onInput={(ev) =>
           c.setText(ev.currentTarget.value, ev.currentTarget.selectionStart ?? undefined)
         }
@@ -83,7 +89,12 @@ export function CellEditor(p: { c: Ctl; top: number; left: number; width: number
         onBlur={c.editBlur}
       />
       {sugs.length > 0 && (
-        <ul class="ss-sugs" role="listbox" aria-label="Tag suggestions">
+        <ul
+          ref={list}
+          class="ss-sugs"
+          role="listbox"
+          aria-label={fx ? "Functions" : "Tag suggestions"}
+        >
           {sugs.map((t, i) => (
             <li
               key={t}
@@ -95,7 +106,11 @@ export function CellEditor(p: { c: Ctl; top: number; left: number; width: number
                 c.complete(t);
               }}
             >
-              <span class={`ss-tag ss-tag-${tagColor(sheet, t)}`}>{t}</span>
+              {fx ? (
+                <span class="ss-fn">{t}</span>
+              ) : (
+                <span class={`ss-tag ss-tag-${tagColor(sheet, t)}`}>{t}</span>
+              )}
             </li>
           ))}
         </ul>

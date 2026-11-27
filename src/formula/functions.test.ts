@@ -78,6 +78,11 @@ const CASES: Record<string, Case[]> = {
     ["=AVERAGE(A1:B5)", 3],
     ["=AVERAGE(B1:B4)", "#DIV/0!"],
   ],
+  AVG: [
+    ["=AVG(A1:A5)", 3],
+    ["=avg(A1:A5,9)", 4],
+    ["=AVG(B1:B4)", "#DIV/0!"],
+  ],
   MIN: [
     ["=MIN(A1:A5)", 1],
     ["=MIN(A1:A5,-2)", -2],
@@ -365,7 +370,7 @@ const CASES: Record<string, Case[]> = {
 describe("functions", () => {
   test("every function has at least 3 cases including an error case", () => {
     expect(Object.keys(CASES).sort()).toEqual([...FUNCTION_NAMES]);
-    expect(FUNCTION_NAMES).toHaveLength(44);
+    expect(FUNCTION_NAMES).toHaveLength(45);
     for (const [name, cases] of Object.entries(CASES)) {
       expect(cases.length, name).toBeGreaterThanOrEqual(3);
       expect(
