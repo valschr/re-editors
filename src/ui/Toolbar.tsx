@@ -13,6 +13,8 @@ import {
   parseDelimited,
   parseTypedInput,
   splitTags,
+  toXLSX,
+  XLSX_TYPE,
 } from "../core/index.ts";
 import {
   ArrowDown,
@@ -21,6 +23,7 @@ import {
   Bold,
   Download,
   Eraser,
+  FileSpreadsheet,
   Filter,
   Italic,
   MoreHorizontal,
@@ -122,8 +125,8 @@ export function csvOps(ui: UiController, text: string): Op[] {
   return ops;
 }
 
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+function download(name: string, data: BlobPart, type = "text/csv;charset=utf-8") {
+  const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -330,6 +333,18 @@ export function Toolbar({ ui }: ChromeProps) {
             icon={<Download />}
             onSelect={() => {
               download(`${sheet.name}.csv`, wb.toCSV(sheet.name));
+              done();
+            }}
+          />
+          <MenuItem
+            label="Export to Excel"
+            icon={<FileSpreadsheet />}
+            onSelect={() => {
+              const name = wb.state.sheets.length > 1 ? "workbook" : sheet.name;
+              toXLSX(wb.state).then(
+                (bytes) => download(`${name}.xlsx`, bytes as BlobPart, XLSX_TYPE),
+                () => setError("Excel export failed"),
+              );
               done();
             }}
           />

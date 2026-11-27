@@ -143,6 +143,20 @@ load). Filters use the op shape (`column` letter plus one criterion).
   stays a formula. Delimiter defaults to auto-detect (tab if the first line has
   a tab and no comma, else comma).
 
+## Excel export
+
+- `toXLSX(wb.state)` (async, `Uint8Array`) writes every tab as a worksheet:
+  values, formulas with cached results (`fullCalcOnLoad`, so Excel recalculates),
+  bold/italic/strike, column widths, the active tab. Tags become ", "-joined text.
+- Formulas are rewritten for Excel: `AVG` becomes `AVERAGE`; `CONCAT`, `TEXTJOIN`
+  and `IFS` get the `_xlfn.` prefix the file format requires. Formulas using
+  `HASTAG`/`COUNTTAG` have no Excel equivalent and are written as values.
+  `#CYCLE!` is written as `#VALUE!`.
+- Sheet names longer than Excel's 31 characters are cut (and made unique).
+- No dependency: a small ZIP writer; entries are deflated with the platform's
+  `CompressionStream("deflate-raw")` and stored uncompressed where it is missing.
+- Filter and sort are view state and are not exported.
+
 ## UI input conversion
 
 - Committing a formula from the UI appends any missing `)` (outside quotes), as

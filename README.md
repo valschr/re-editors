@@ -181,6 +181,7 @@ wb.read("Budget!A1:C10", { maxRows }); // inputs, computed values, styles
 wb.undo(); wb.redo();
 const off = wb.subscribe((event) => {}); // after every batch
 wb.toCSV("Budget"); wb.fromCSV(text, "Budget");
+await toXLSX(wb.state);                 // Uint8Array: .xlsx with every tab
 ```
 
 The snapshot is the storage format: `{ version: 1, activeTab, sheets: [{ name,

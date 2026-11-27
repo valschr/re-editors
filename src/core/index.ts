@@ -85,4 +85,5 @@ export {
 export { inputToEditText, parseTypedInput, splitTags } from "./input.ts";
 export { opsSchema, opsToolSchema } from "./schema.ts";
 export { AGENT_GUIDE } from "./guide.ts";
+export { toXLSX, XLSX_TYPE } from "./xlsx.ts";
 export type { CellKey } from "../formula/types.ts";
