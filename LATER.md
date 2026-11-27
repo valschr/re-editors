@@ -15,11 +15,6 @@ built; each needs the owner's go-ahead.
 
 ## Formatting and display
 
-- Number formats: currency, percent, fixed decimals, thousands separators.
-- Typed currency (`$5`, `€1,200`) parsed to numbers with a currency format; v1
-  keeps it as text (`1,200` and `5%` already parse to numbers).
-- Dates as a display format (serials are numbers in v1), e.g. `yyyy-mm-dd` on
-  cells made by `DATE`.
 - Pinned totals rows and explicit filter ranges, so a totals row under the data
   stays put when filtering and sorting (v1: every row below row 1 is data).
 - Conditional formatting and data validation.
@@ -27,13 +22,11 @@ built; each needs the owner's go-ahead.
 
 ## Editing
 
-- Freeze panes (rows and columns).
-- Fill handle (drag to copy or extend a series).
 - Row resize.
 - Sort that physically reorders rows (v1 sort is view-only).
 
 ## Files and collaboration
 
-- xlsx import and export.
+- xlsx import (export exists: `toXLSX`).
 - Real-time collaboration (operation log sync, presence).
 - Storing the operation log alongside the snapshot.

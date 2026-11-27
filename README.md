@@ -383,14 +383,14 @@ Measured with `vp run size` (gzip level 9) on Nov 27, 2026.
 
 | File                  | Contents                                                   |    Raw |    Gzip |
 | --------------------- | ---------------------------------------------------------- | -----: | ------: |
-| `dist/resheet.umd.js` | core + UI + Preact + CSS, minified                         | 141 kB | 49.7 kB |
-| `dist/index.js`       | `@valschr/resheet`: core + UI, not minified, no Preact     | 204 kB | 61.6 kB |
-| `dist/core.js`        | `@valschr/resheet/core`, not minified                      | 114 kB | 36.3 kB |
-| `dist/react.js`       | `@valschr/resheet/react`: core + UI + Preact, not minified | 222 kB | 67.5 kB |
-| `dist/styles.css`     | `@valschr/resheet/styles.css`                              |  15 kB |  3.2 kB |
+| `dist/resheet.umd.js` | core + UI + Preact + CSS, minified                         | 168 kB | 58.4 kB |
+| `dist/index.js`       | `@valschr/resheet`: core + UI, not minified, no Preact     | 252 kB | 75.3 kB |
+| `dist/core.js`        | `@valschr/resheet/core`, not minified                      | 128 kB | 40.5 kB |
+| `dist/react.js`       | `@valschr/resheet/react`: core + UI + Preact, not minified | 269 kB | 81.1 kB |
+| `dist/styles.css`     | `@valschr/resheet/styles.css`                              |  17 kB |  3.6 kB |
 
 The ESM files are left unminified for app bundlers, which minify them. CI fails
-when the UMD file grows past 55 kB (`scripts/size.ts`).
+when the UMD file grows past 62 kB (`scripts/size.ts`).
 
 ## Performance
 
