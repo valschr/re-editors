@@ -16,13 +16,14 @@ import {
   isTags,
   type Op,
   parseRange,
-  parseTypedInput,
+  parseTypedInputFormatted,
   type Workbook,
 } from "../core/index.ts";
 import { type Clip, copyRange, pasteOps, readClipboard, writeClipboard } from "./clipboard.ts";
 import { type ContextKind, ContextMenu } from "./ContextMenu.tsx";
 import { FilterChips } from "./FilterChips.tsx";
 import { FilterMenu } from "./FilterMenu.tsx";
+import { fmtFields, SHORTCUT_FMT } from "./NumberFormat.tsx";
 import { pointAnchor } from "./popover.tsx";
 import { FormulaBar } from "./FormulaBar.tsx";
 import { Grid } from "./Grid.tsx";
@@ -181,7 +182,7 @@ export class Ctl implements UiController {
   }
 
   /** Ops of kind `op` over the displayed cells of the selection (one per run of stored rows). */
-  private onSel(o: { op: "clear" } | { op: "format"; bold?: boolean; italic?: boolean }): void {
+  private onSel(o: { op: "clear" | "format"; [k: string]: unknown }): void {
     const tab = this.wb.activeSheet.name;
     const ops = selRanges(this.syncSel(), this.view()).map((range) => ({ ...o, tab, range }));
     if (ops.length) this.apply(ops as Op[]);
@@ -344,8 +345,13 @@ export class Ctl implements UiController {
     const a0 = this.syncSel().anchor;
     const text = closeParens(e.text);
     if (s && text !== inputToEditText(s.rows.get(e.row)?.get(e.col)?.input ?? null)) {
-      const input = parseTypedInput(text, { asTags: e.tags !== null });
-      this.apply([{ op: "set", tab: s.name, range: formatCellAddress(e), values: [[input]] }]);
+      const { input, numFmt } = parseTypedInputFormatted(text, { asTags: e.tags !== null });
+      const range = formatCellAddress(e);
+      const ops: Op[] = [{ op: "set", tab: s.name, range, values: [[input]] }];
+      // "$5", "12%", "2026-12-20" also set the format, unless the cell already has one of that kind.
+      if (numFmt && s.rows.get(e.row)?.get(e.col)?.style?.numFmt?.kind !== numFmt.kind)
+        ops.push({ op: "format", tab: s.name, range, ...fmtFields(numFmt) });
+      this.apply(ops);
     }
     const v = this.view();
     const d0 = toDisplay(v0, a0.row);
@@ -605,6 +611,9 @@ export class Ctl implements UiController {
         break;
       case "all":
         this.selectAll();
+        break;
+      case "numfmt":
+        if (!ro) this.onSel({ op: "format", ...SHORTCUT_FMT[a.kind] });
         break;
       default: {
         // copy, cut, paste: let the native clipboard event fire; fall back to

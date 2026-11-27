@@ -177,6 +177,13 @@
   color: var(--ss-muted-foreground);
 }
 
+.ss-menu-hint {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--ss-muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
 .ss-menu-sep {
   height: 1px;
   margin: 4px -4px;

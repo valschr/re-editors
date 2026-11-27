@@ -35,7 +35,7 @@ interface PopoverProps {
 
 const GAP = 4;
 const FOCUSABLE =
-  "[role=menuitem]:not(:disabled), input:not(:disabled), select:not(:disabled), button:not(:disabled)";
+  "[role^=menuitem]:not(:disabled), input:not(:disabled), select:not(:disabled), button:not(:disabled)";
 const MARGIN = 8;
 
 export function Popover(p: PopoverProps) {
@@ -110,7 +110,7 @@ export const Menu = (p: Omit<PopoverProps, "role">) => (
 function menuKeys(e: KeyboardEvent) {
   const items = [
     ...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
-      "[role=menuitem]:not(:disabled)",
+      "[role^=menuitem]:not(:disabled)",
     ),
   ];
   if (!items.length) return;

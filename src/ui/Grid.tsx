@@ -15,7 +15,7 @@ import {
   type Cell,
   cellValue,
   DEFAULT_COL_WIDTH,
-  formatNumber,
+  formatValue,
   indexToCol,
   isError,
   isTags,
@@ -64,7 +64,7 @@ export function cellContent(
       )),
     ];
   const v = cellValue(cell);
-  if (typeof v === "number") return [`${cls} ss-num`, formatNumber(v)];
+  if (typeof v === "number") return [`${cls} ss-num`, formatValue(v, st?.numFmt)];
   if (typeof v === "boolean") return [`${cls} ss-bool`, v ? "TRUE" : "FALSE"];
   if (isError(v)) return [`${cls} ss-err`, v.error, v.message];
   return [cls, v];

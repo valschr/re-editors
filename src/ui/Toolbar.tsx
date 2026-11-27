@@ -6,6 +6,7 @@ import { useRef, useState } from "preact/hooks";
 import { MAX_ROWS } from "../core/address.ts";
 import {
   type CellInput,
+  cellValue,
   type CellStyle,
   indexToCol,
   isFormula,
@@ -21,6 +22,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   Bold,
+  DollarSign,
   Download,
   Eraser,
   FileSpreadsheet,
@@ -35,6 +37,7 @@ import {
   X,
 } from "./icons.tsx";
 import { RowColItems } from "./ContextMenu.tsx";
+import { NumberFormatItems } from "./NumberFormat.tsx";
 import { Menu, MenuItem, MenuSeparator } from "./popover.tsx";
 import { selBounds, selRanges, selRows, viewOf } from "./selection.ts";
 import type { ChromeProps, UiController } from "./types.ts";
@@ -134,13 +137,14 @@ function download(name: string, data: BlobPart, type = "text/csv;charset=utf-8")
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-type MenuName = "sort" | "more";
+type MenuName = "sort" | "more" | "numfmt";
 
 export function Toolbar({ ui }: ChromeProps) {
   const [menu, setMenu] = useState<{ name: MenuName; rect: DOMRect } | null>(null);
   const [error, setError] = useState("");
   const sortBtn = useRef<HTMLButtonElement>(null);
   const moreBtn = useRef<HTMLButtonElement>(null);
+  const numBtn = useRef<HTMLButtonElement>(null);
   const filterBtn = useRef<HTMLButtonElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -149,7 +153,8 @@ export function Toolbar({ ui }: ChromeProps) {
   const active = ui.selection.anchor;
   const col = active.col;
   const letter = indexToCol(col);
-  const style: CellStyle = wb.getCell(sheet.name, active.row, col)?.style ?? {};
+  const cell = wb.getCell(sheet.name, active.row, col);
+  const style: CellStyle = cell?.style ?? {};
   const sorted = sheet.sort?.col === col ? sheet.sort.dir : undefined;
   const filtered = sheet.filters.some((f) => f.col === col);
 
@@ -218,6 +223,16 @@ export function Toolbar({ ui }: ChromeProps) {
         onClick={fmt("strike")}
       >
         <Strikethrough />
+      </ToolButton>
+      <ToolButton
+        label="Number format"
+        btnRef={numBtn}
+        disabled={readOnly}
+        pressed={!!style.numFmt}
+        expanded={menu?.name === "numfmt"}
+        onClick={() => toggle("numfmt", numBtn.current)}
+      >
+        <DollarSign />
       </ToolButton>
       <Sep />
       <ToolButton
@@ -299,6 +314,22 @@ export function Toolbar({ ui }: ChromeProps) {
             icon={<X />}
             disabled={!sheet.sort}
             onSelect={act([{ op: "sort", column: null }])}
+          />
+        </Menu>
+      )}
+
+      {menu?.name === "numfmt" && (
+        <Menu
+          anchor={menu.rect}
+          owner={numBtn}
+          label="Number format"
+          onClose={(why) => (why === "escape" ? done() : setMenu(null))}
+        >
+          <NumberFormatItems
+            cur={style.numFmt}
+            value={cellValue(cell)}
+            disabled={readOnly}
+            apply={(o) => act(onSel({ op: "format", ...o }))()}
           />
         </Menu>
       )}
