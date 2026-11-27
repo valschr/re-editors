@@ -594,3 +594,54 @@
 .ss-tab-add {
   flex: none;
 }
+
+/* ---------------------------------------------------------------- find and replace */
+
+.ss-find {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--ss-border);
+  background: var(--ss-background);
+  color: var(--ss-foreground);
+  font-family: var(--font-sans, "Geist", "Inter", system-ui, sans-serif);
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.ss-find * {
+  box-sizing: border-box;
+}
+
+.ss-find-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ss-find .ss-input {
+  flex: 0 1 220px;
+  min-width: 80px;
+  margin-right: 4px;
+}
+
+.ss-find-rep {
+  gap: 4px;
+  padding-left: 30px;
+}
+
+.ss-find-count {
+  flex: none;
+  min-width: 64px;
+  margin-right: 4px;
+  color: var(--ss-muted-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ss-find-opt {
+  font-size: 11px;
+  font-weight: 600;
+}

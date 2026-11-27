@@ -23,6 +23,7 @@ import { type Clip, copyRange, pasteOps, readClipboard, writeClipboard } from ".
 import { type ContextKind, ContextMenu } from "./ContextMenu.tsx";
 import { FilterChips } from "./FilterChips.tsx";
 import { FilterMenu } from "./FilterMenu.tsx";
+import { FindBar } from "./FindBar.tsx";
 import { fmtFields, SHORTCUT_FMT } from "./NumberFormat.tsx";
 import { pointAnchor } from "./popover.tsx";
 import { FormulaBar } from "./FormulaBar.tsx";
@@ -119,6 +120,8 @@ export class Ctl implements UiController {
   menu: { col: number; anchor: DOMRect } | null = null;
   /** Open right-click menu. */
   ctx: { kind: ContextKind; x: number; y: number } | null = null;
+  /** Open find bar: replace row shown, `n` bumps to refocus its input. */
+  find: { replace: boolean; n: number } | null = null;
   gridEl: HTMLElement | null = null;
   cellInput: HTMLInputElement | null = null;
   barInput: HTMLInputElement | null = null;
@@ -241,6 +244,19 @@ export class Ctl implements UiController {
   openFilterMenu(col: number, anchor: DOMRect): void {
     this.menu = { col, anchor };
     this.update();
+  }
+
+  openFind(replace = false): void {
+    if (this.edit) this.commit();
+    const f = this.find;
+    this.find = { replace: !this.readOnly && (replace || !!f?.replace), n: (f?.n ?? 0) + 1 };
+    this.update();
+  }
+
+  closeFind(): void {
+    this.find = null;
+    this.update();
+    this.focusGrid();
   }
 
   onEvent(e: ChangeEvent): void {
@@ -615,6 +631,10 @@ export class Ctl implements UiController {
       case "numfmt":
         if (!ro) this.onSel({ op: "format", ...SHORTCUT_FMT[a.kind] });
         break;
+      case "find":
+      case "replace":
+        this.openFind(a.t === "replace");
+        break;
       default: {
         // copy, cut, paste: let the native clipboard event fire; fall back to
         // navigator.clipboard when it does not (Safari without a text selection).
@@ -773,6 +793,7 @@ export function Spreadsheet(props: SpreadsheetProps & { ref?: Ref<SpreadsheetHan
       {props.toolbar !== false && <Toolbar {...cp} />}
       {props.formulaBar !== false && <FormulaBar c={c} />}
       <FilterChips {...cp} />
+      {c.find && <FindBar c={c} />}
       <Grid c={c} />
       {props.tabs !== false && <TabBar {...cp} />}
       {c.ctx && (

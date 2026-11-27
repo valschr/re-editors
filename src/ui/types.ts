@@ -52,6 +52,8 @@ export interface UiController {
    * switches (the edit stays open so cells there can be referenced).
    */
   activateTab(id: string): void;
+  /** Opens the find bar (with the replace row unless readOnly). */
+  openFind?(replace?: boolean): void;
 }
 
 /** Props for chrome components: <Toolbar ui />, <TabBar ui />, <FilterChips ui />. */

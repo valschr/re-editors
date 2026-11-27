@@ -223,7 +223,20 @@ export type KeyAction =
   | { t: "move"; dr: number; dc: number; extend: boolean }
   | { t: "edit"; text?: string }
   | { t: "numfmt"; kind: "number" | "currency" | "percent" }
-  | { t: "clear" | "undo" | "redo" | "bold" | "italic" | "all" | "copy" | "cut" | "paste" };
+  | {
+      t:
+        | "clear"
+        | "undo"
+        | "redo"
+        | "bold"
+        | "italic"
+        | "all"
+        | "copy"
+        | "cut"
+        | "paste"
+        | "find"
+        | "replace";
+    };
 
 export interface KeyLike {
   key: string;
@@ -247,6 +260,8 @@ const MOD_KEYS: Record<string, KeyAction["t"]> = {
   x: "cut",
   v: "paste",
   y: "redo",
+  f: "find",
+  h: "replace",
 };
 
 const NUMFMT_KEYS: Record<string, "number" | "currency" | "percent"> = {

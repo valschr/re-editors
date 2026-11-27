@@ -30,6 +30,7 @@ import {
   Italic,
   MoreHorizontal,
   Redo2,
+  Search,
   Strikethrough,
   Tags,
   Undo2,
@@ -343,6 +344,14 @@ export function Toolbar({ ui }: ChromeProps) {
         >
           <RowColItems ui={ui} act={act} rows cols />
           <MenuSeparator />
+          <MenuItem
+            label="Find and replace…"
+            icon={<Search />}
+            onSelect={() => {
+              setMenu(null);
+              ui.openFind?.(true);
+            }}
+          />
           <MenuItem
             label="Clear selected cells"
             icon={<Eraser />}
