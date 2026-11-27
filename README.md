@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/valschr/resheet/main/assets/icon.svg" width="72" height="72" alt="">
+  <img src="https://raw.githubusercontent.com/valschr/resheet/main/assets/logo.svg" width="72" height="72" alt="">
 </p>
 
 <h1 align="center">resheet</h1>
