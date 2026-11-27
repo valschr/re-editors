@@ -152,7 +152,7 @@ export function createWorkbook(
     ? fromSnapshot(snapshot)
     : { sheets: [createSheet("s1", "Sheet1")], activeSheetId: "s1" };
   const engine = createEngine(state, options.now ? { now: options.now } : {});
-  engine.rebuild();
+  engine.rebuild(); // never throws on formula content (bad formulas become error values)
   const history = new History<Entry>(options.historyLimit);
   const listeners = new Set<Listener>();
   const visible = new Map<string, number[] | null>();
@@ -190,16 +190,32 @@ export function createWorkbook(
         executeOp(ctx, ops[i]!);
       } catch (e) {
         revert(tx.log);
-        if (!(e instanceof OpFailure)) throw e;
-        return { index: i, op: ops[i], code: e.code, message: `ops[${i}]: ${e.message}` };
+        return e instanceof OpFailure
+          ? { index: i, op: ops[i], code: e.code, message: `ops[${i}]: ${e.message}` }
+          : internal(i, ops[i], e);
       }
     }
     return { tx, ids };
   }
 
-  /** Recalculates, notifies and returns all changed keys. */
+  /**
+   * Recalculates, notifies and returns the changed keys: cells the tx wrote
+   * plus formula cells whose value changed. If the engine throws, rolls the tx
+   * back (no notification) and rethrows.
+   */
   function commit(tx: Tx, source: ChangeEvent["source"], ops?: Op[]): CellKey[] {
-    const recomputed = tx.rebuild ? engine.rebuild() : engine.update(tx.inputs);
+    let recomputed: CellKey[];
+    try {
+      recomputed = tx.rebuild ? engine.rebuild() : engine.update(tx.inputs);
+    } catch (e) {
+      revert(tx.log);
+      try {
+        engine.rebuild();
+      } catch {
+        // Nothing more to do; the state itself is restored.
+      }
+      throw e;
+    }
     const changed = recomputed.length ? tx.touched.concat(recomputed) : tx.touched;
     version++;
     visible.clear();
@@ -257,8 +273,14 @@ export function createWorkbook(
     const activeId = state.activeSheetId;
     const out = run(copy);
     if (!("tx" in out)) return { ok: false, errors: [out] };
+    let keys: CellKey[];
+    try {
+      keys = commit(out.tx, "apply", copy);
+    } catch (e) {
+      return { ok: false, errors: [internal(-1, copy, e)] };
+    }
     history.record({ ops: copy, log: out.tx.log, activeId, ids: out.ids });
-    return result(commit(out.tx, "apply", copy));
+    return result(keys);
   }
 
   function read(range?: string, opts: ReadOptions = {}): ReadResult {
@@ -329,8 +351,13 @@ export function createWorkbook(
     const entry = history.undoStack.pop();
     if (!entry) return false;
     const tx = revert(entry.log);
+    try {
+      commit(tx, "undo");
+    } catch {
+      history.undoStack.push(entry);
+      return false;
+    }
     history.redoStack.push(entry);
-    commit(tx, "undo");
     return true;
   }
 
@@ -340,9 +367,13 @@ export function createWorkbook(
     if (state.sheets.some((s) => s.id === entry.activeId)) state.activeSheetId = entry.activeId;
     const out = run(entry.ops, entry.ids);
     if (!("tx" in out)) return false;
+    try {
+      commit(out.tx, "redo", entry.ops);
+    } catch {
+      return false;
+    }
     entry.log = out.tx.log;
     history.undoStack.push(entry);
-    commit(out.tx, "redo", entry.ops);
     return true;
   }
 
@@ -406,6 +437,17 @@ export function createWorkbook(
   };
   const fluent = createFluent(wb, sheetOrThrow);
   return wb;
+}
+
+/** An unexpected exception while applying ops, reported as an error result. */
+function internal(index: number, op: unknown, e: unknown): ApplyError {
+  const msg = e instanceof Error ? e.message : String(e);
+  return {
+    index,
+    op,
+    code: "internal",
+    message: `${index < 0 ? "batch" : `ops[${index}]`}: internal error (${msg}); nothing was applied`,
+  };
 }
 
 function formulaError(cell: string, v: Computed): FormulaError {

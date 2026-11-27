@@ -204,3 +204,69 @@ describe("cycles", () => {
     expect(value(sheet, "B1")).toEqual(CYCLE);
   });
 });
+
+describe("changed cells", () => {
+  test("rebuild and update return only formula cells whose value changed", () => {
+    const state = book({
+      Sheet1: { A1: 1, B1: "=A1*2", C1: "=IF(A1>0,1/0,SQRT(-1))", D1: "=MAX(A1,5)" },
+      Other: { A1: '=Sheet1!B1&"x"', B1: '=IF(Sheet1!A1>5,-"a",-"b")' },
+    });
+    const sheet = state.sheets[0]!;
+    const engine = createEngine(state);
+    expect(engine.rebuild()).toHaveLength(5); // first load: every formula is new
+    expect(engine.rebuild()).toEqual([]);
+    const keys = (ks: { sheetId: string; row: number; col: number }[]) =>
+      ks.map((k) => `${k.sheetId}:${k.row},${k.col}`).sort();
+    // B1 and Other!A1 change; C1 (same error), D1 (still 5) and Other!B1 do not.
+    expect(keys(engine.update([set(sheet, "A1", 2)]))).toEqual(["s1:0,1", "s2:0,0"]);
+    // Errors compare by code and message.
+    expect(keys(engine.update([set(sheet, "A1", 6)]))).toEqual([
+      "s1:0,1",
+      "s1:0,3",
+      "s2:0,0",
+      "s2:0,1",
+    ]);
+    expect(keys(engine.update([set(sheet, "A1", -1)]))).toEqual([
+      "s1:0,1",
+      "s1:0,2",
+      "s1:0,3",
+      "s2:0,0",
+      "s2:0,1",
+    ]);
+  });
+});
+
+describe("limits", () => {
+  test("a 4,096-term chain at the length limit evaluates; one character more is #VALUE!", () => {
+    const at = "=" + "1+".repeat(4095) + "1";
+    const refs = "=" + "A1+".repeat(2047) + "A1"; // 8,192 characters
+    const state = book({
+      Sheet1: { A1: 2, B1: at, B2: at + "0", B3: refs, B4: "=" + "1-".repeat(4095) + "1" },
+    });
+    const sheet = state.sheets[0]!;
+    createEngine(state).rebuild();
+    expect(value(sheet, "B1")).toBe(4096);
+    expect(value(sheet, "B2")).toEqual({
+      error: "#VALUE!",
+      message: "formula is too long (max 8192 characters)",
+    });
+    expect(value(sheet, "B3")).toBe(4096);
+    expect(value(sheet, "B4")).toBe(1 - 4095);
+  });
+
+  test("64 levels of nesting evaluate, including operator chains at every level", () => {
+    const level = "SUM(1,1=1&1+1*1^";
+    const deep = (n: number) => "=" + level.repeat(n) + "1" + ")".repeat(n);
+    const parens = (n: number) => "=" + "(".repeat(n) + "1+1" + ")".repeat(n);
+    const state = book({ Sheet1: { A1: deep(64), A2: deep(65), A3: parens(64), A4: parens(65) } });
+    const sheet = state.sheets[0]!;
+    createEngine(state).rebuild();
+    expect(typeof value(sheet, "A1")).toBe("number");
+    expect(value(sheet, "A3")).toBe(2);
+    for (const a of ["A2", "A4"])
+      expect(value(sheet, a)).toEqual({
+        error: "#VALUE!",
+        message: "formula is nested too deeply (max 64 levels)",
+      });
+  });
+});

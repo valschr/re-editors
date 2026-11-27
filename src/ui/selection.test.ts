@@ -9,8 +9,11 @@ import {
   displayBounds,
   keyAction,
   moveSel,
+  runs,
   selBounds,
   selRange,
+  selRanges,
+  selRows,
   single,
   tagSuggestions,
   tagToken,
@@ -176,5 +179,32 @@ describe("tags", () => {
     expect(completeTag("paid, ur", 8, "urgent")).toEqual({ text: "paid, urgent, ", caret: 14 });
     expect(completeTag("u", 1, "urgent")).toEqual({ text: "urgent, ", caret: 8 });
     expect(completeTag("p, x", 1, "paid")).toEqual({ text: "paid, x", caret: 4 });
+  });
+});
+
+describe("display-row selections", () => {
+  test("selRanges: one range per run of shown stored rows; plain views keep one range", () => {
+    const s = { anchor: { row: 0, col: 1 }, focus: { row: 9, col: 2 } };
+    expect(selRanges(s, filtered)).toEqual(["B1:C1", "B4:C4", "B8:C8", "B10:C10"]);
+    expect(selRanges(s, plain)).toEqual(["B1:C10"]);
+    const sorted: View = { rows: 6, cols: 3, order: [0, 5, 2, 3, 1, 4] };
+    // Display rows 1..3 hold stored 5, 2, 3: runs 3:4 and 6.
+    expect(selRanges({ anchor: { row: 5, col: 0 }, focus: { row: 3, col: 0 } }, sorted)).toEqual([
+      "A3:A4",
+      "A6",
+    ]);
+    expect(selRanges({ ...single(0, 0), mode: "cols" }, filtered)).toEqual([
+      "A1",
+      "A4",
+      "A8",
+      "A10",
+    ]);
+    expect(selRows({ anchor: { row: 5, col: 0 }, focus: { row: 3, col: 0 } }, sorted)).toEqual([
+      5, 2, 3,
+    ]);
+    expect(runs([5, 2, 3], 0, 1)).toEqual([
+      { r1: 2, r2: 3, c1: 0, c2: 1 },
+      { r1: 5, r2: 5, c1: 0, c2: 1 },
+    ]);
   });
 });

@@ -67,8 +67,16 @@ export function evaluate(n: Node, cx: Cx): V {
       if (isError(x)) return x;
       return n.op === "-" ? -x : x / 100;
     }
-    case "o":
-      return binary(n.op, scalar(n.a, cx), scalar(n.b, cx));
+    case "o": {
+      // Operator chains are left-deep: walk the left spine in a loop, not recursively.
+      const spine: (Node & { k: "o" })[] = [];
+      let x: Node = n;
+      for (; x.k === "o"; x = x.a) spine.push(x);
+      let v = scalar(x, cx);
+      for (let i = spine.length - 1; i >= 0; i--)
+        v = binary(spine[i]!.op, v, scalar(spine[i]!.b, cx));
+      return v;
+    }
     case "f":
       return n.fn.call(n.args, cx);
   }

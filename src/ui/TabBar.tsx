@@ -59,9 +59,7 @@ export function TabBar({ ui }: ChromeProps) {
   };
   const report = (ops: Op[]) => setFlash(run(ops));
 
-  const activate = (s: Sheet) => {
-    if (s.id !== wb.activeSheet.id) wb.setActiveTab(s.id);
-  };
+  const activate = (s: Sheet) => ui.activateTab(s.id);
   const startRename = (s: Sheet) => {
     if (readOnly) return;
     setMenu(null);
@@ -178,10 +176,7 @@ export function TabBar({ ui }: ChromeProps) {
                 aria-selected={active}
                 title={readOnly ? s.name : `${s.name} (double-click to rename)`}
                 draggable={!readOnly}
-                onClick={() => {
-                  activate(s);
-                  ui.focusGrid();
-                }}
+                onClick={() => activate(s)}
                 onDblClick={() => startRename(s)}
                 onKeyDown={(e) => {
                   if (e.key === "F2") {

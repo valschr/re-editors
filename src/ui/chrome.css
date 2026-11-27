@@ -10,15 +10,15 @@
   --ss-popover-foreground: var(--popover-foreground, var(--ss-foreground));
 }
 
+@media (prefers-color-scheme: dark) {
+  .ss-root:not(.light, .light *) {
+    --ss-chrome-shadow: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+  }
+}
+
 .dark .ss-root,
 .ss-root.dark {
   --ss-chrome-shadow: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) .ss-root:not(.light) {
-    --ss-chrome-shadow: 0 4px 16px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
-  }
 }
 
 /* ---------------------------------------------------------------- shared */
@@ -250,6 +250,7 @@
 .ss-segment {
   flex: 1;
   height: 24px;
+  padding: 0 6px;
   border-radius: calc(var(--ss-radius) - 4px);
   color: var(--ss-muted-foreground);
 }
@@ -321,9 +322,13 @@
   background: var(--ss-muted);
 }
 
-.ss-value input {
+.ss-root .ss-value input {
   flex: none;
+  width: auto;
+  height: auto;
   margin: 0;
+  padding: 0;
+  appearance: auto;
   accent-color: var(--ss-primary);
 }
 

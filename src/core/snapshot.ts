@@ -2,6 +2,7 @@
 // objects keyed by A1 address / column letter, filters use the op shape.
 
 import { colToIndex, indexToCol, MAX_COLS, MAX_ROWS, parseCellAddress } from "./address.ts";
+import { splitTags } from "./input.ts";
 import {
   type Cell,
   type CellStyle,
@@ -248,6 +249,9 @@ function readSheet(
 }
 
 function input(v: unknown, at: string): StoredInput {
+  // Tags: split names containing commas, trim, dedupe case-insensitively.
+  if (isObj(v) && Array.isArray(v.tags) && v.tags.every((t) => typeof t === "string"))
+    v = { ...v, tags: splitTags(v.tags.join(",")) };
   const problem = v === null ? "null is not stored; leave the cell out" : cellInputProblem(v);
   if (problem) throw new Error(`invalid snapshot: ${at} ${problem}, got ${JSON.stringify(v)}`);
   return v as StoredInput;

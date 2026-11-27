@@ -15,7 +15,8 @@ import {
   type RangeAddr,
   toBounds,
 } from "./address.ts";
-import { type Tx, setProp, writeCell } from "./history.ts";
+import { type Tx, setProp, shiftTracked, writeCell } from "./history.ts";
+import { splitTags } from "./input.ts";
 import {
   type Cell,
   type CellInput,
@@ -75,7 +76,7 @@ export type Op = OpBase &
 export type OpName = Op["op"];
 
 export interface ApplyError {
-  /** Index of the op in the batch; -1 for a malformed batch. */
+  /** Index of the op in the batch; -1 when not tied to one op (malformed batch, recalculation). */
   index: number;
   op: unknown;
   code: string;
@@ -143,9 +144,11 @@ export function cellInputProblem(v: unknown): string | undefined {
   if (v === null || typeof v === "string" || typeof v === "boolean") return;
   if (typeof v === "number") return Number.isFinite(v) ? undefined : "numbers must be finite";
   if (isObj(v) && Array.isArray(v.tags) && Object.keys(v).length === 1)
-    return v.tags.every((t) => typeof t === "string")
-      ? undefined
-      : 'tags must be strings, e.g. {"tags": ["paid"]}';
+    return !v.tags.every((t) => typeof t === "string")
+      ? 'tags must be strings, e.g. {"tags": ["paid"]}'
+      : v.tags.some((t) => (t as string).includes(","))
+        ? 'tag names cannot contain commas; give each tag separately, e.g. {"tags": ["a", "b"]}'
+        : undefined;
   return 'expected text, a number, true/false, null or {"tags": [...]}';
 }
 
@@ -153,7 +156,8 @@ export function cellInputProblem(v: unknown): string | undefined {
 function storedInput(v: CellInput): StoredInput | null {
   if (v === null || v === "") return null;
   if (typeof v !== "object") return v;
-  const tags = [...new Set(v.tags.map((t) => t.trim()).filter(Boolean))];
+  // Trimmed, empty dropped, deduped case-insensitively (first spelling kept).
+  const tags = splitTags(v.tags.join(","));
   return tags.length ? { tags } : null;
 }
 
@@ -255,7 +259,7 @@ const FIELDS: Record<OpName, Record<string, FieldSpec>> = {
     dir: [(v) => v === "asc" || v === "desc", '"asc" or "desc"'],
   },
   setTagColor: {
-    tag: [str, "a tag name", true],
+    tag: [(v) => str(v) && !(v as string).includes(","), "a tag name (no commas)", true],
     color: [
       (v) => (TAG_COLORS as readonly unknown[]).includes(v),
       `a palette key: ${TAG_COLORS.join(", ")}`,
@@ -454,7 +458,7 @@ export function executeOp(ctx: ExecContext, op: Op): void {
     case "deleteRows": {
       const sheet = target();
       const at = op.at - 1;
-      let count = op.count ?? 1;
+      const count = op.count ?? 1;
       if (op.op === "insertRows") {
         if (at > sheet.rowCount)
           throw new OpFailure(
@@ -472,10 +476,15 @@ export function executeOp(ctx: ExecContext, op: Op): void {
             "out_of_range",
             `row ${op.at} does not exist; "${sheet.name}" has ${sheet.rowCount} rows (1-${sheet.rowCount})`,
           );
-        count = Math.min(count, sheet.rowCount - at);
+        if (at + count > sheet.rowCount)
+          throw new OpFailure(
+            "out_of_range",
+            `rows ${op.at}-${op.at + count - 1} are beyond the sheet "${sheet.name}" (${sheet.rowCount} rows); delete within 1-${sheet.rowCount}`,
+          );
       }
       const insert = op.op === "insertRows";
       rewriteAll(ctx, { kind: op.op, sheet: sheet.name, at, count });
+      shiftTracked(tx, sheet.id, "row", at, count, insert);
       const rows = new Map<number, Map<number, Cell>>();
       for (const [k, v] of shiftKeys(sheet.rows, at, count, insert)) rows.set(k, new Map(v));
       setProp(tx, sheet, "rows", rows, "rebuild");
@@ -492,7 +501,7 @@ export function executeOp(ctx: ExecContext, op: Op): void {
     case "deleteCols": {
       const sheet = target();
       const at = colToIndex(op.at.trim());
-      let count = op.count ?? 1;
+      const count = op.count ?? 1;
       const insert = op.op === "insertCols";
       if (insert) {
         if (at > sheet.colCount)
@@ -511,9 +520,14 @@ export function executeOp(ctx: ExecContext, op: Op): void {
             "out_of_range",
             `column ${op.at} does not exist; "${sheet.name}" has columns A-${indexToCol(sheet.colCount - 1)}`,
           );
-        count = Math.min(count, sheet.colCount - at);
+        if (at + count > sheet.colCount)
+          throw new OpFailure(
+            "out_of_range",
+            `columns ${indexToCol(at)}-${indexToCol(at + count - 1)} are beyond the sheet "${sheet.name}" (${sheet.colCount} columns, A-${indexToCol(sheet.colCount - 1)})`,
+          );
       }
       rewriteAll(ctx, { kind: op.op, sheet: sheet.name, at, count });
+      shiftTracked(tx, sheet.id, "col", at, count, insert);
       const rows = new Map<number, Map<number, Cell>>();
       for (const [r, row] of sheet.rows) {
         const shifted = new Map(shiftKeys(row, at, count, insert));

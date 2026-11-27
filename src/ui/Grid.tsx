@@ -289,12 +289,15 @@ export function Grid({ c }: { c: Ctl }) {
     overlays.push(
       <div key="act" class="ss-act" style={rect(ad, sel.anchor.col, ad, sel.anchor.col)} />,
     );
-  const ed = c.edit && c.edit.sheetId === sheet.id ? c.edit : null;
-  if (ed?.text.startsWith("=")) {
+  // References are highlighted on the tab they point to (also while pointing from another tab).
+  const any = c.edit;
+  const ed = any && any.sheetId === sheet.id ? any : null;
+  if (any?.text.startsWith("=")) {
     const lname = sheet.name.toLowerCase();
-    referencedRanges(ed.text).forEach((r, i) => {
+    const home = c.wb.getSheet(any.sheetId)?.name ?? "";
+    referencedRanges(any.text).forEach((r, i) => {
       const { start, end } = r.range;
-      if (r.range.sheet !== undefined && r.range.sheet.toLowerCase() !== lname) return;
+      if ((r.range.sheet ?? home).toLowerCase() !== lname) return;
       const a = toDisplay(view, start.row);
       const b = toDisplay(view, Math.min(end.row, view.rows - 1));
       if (a < 0 || b < 0 || start.col >= view.cols) return;

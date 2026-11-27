@@ -22,8 +22,9 @@
   font-family: var(--font-sans, "Geist", "Inter", system-ui, sans-serif);
   font-size: 13px;
 }
+/* Dark: under a `.dark` ancestor, or when the OS prefers dark unless a `.light` ancestor is set. */
 @media (prefers-color-scheme: dark) {
-  .ss-root {
+  .ss-root:not(.light, .light *) {
     --ss-background: var(--background, #0a0a0a);
     --ss-foreground: var(--foreground, #fafafa);
     --ss-muted: var(--muted, #1c1c1e);
@@ -34,7 +35,8 @@
     --ss-destructive: var(--destructive, #f87171);
   }
 }
-.dark .ss-root {
+.dark .ss-root,
+.ss-root.dark {
   --ss-background: var(--background, #0a0a0a);
   --ss-foreground: var(--foreground, #fafafa);
   --ss-muted: var(--muted, #1c1c1e);
@@ -43,6 +45,22 @@
   --ss-primary: var(--primary, #3b82f6);
   --ss-ring: var(--ring, #3b82f6);
   --ss-destructive: var(--destructive, #f87171);
+}
+
+/* Neutralise host form styles (e.g. a global `input { width: 100% }`). Specificity
+   0,1,0 beats element selectors; the component classes below and in chrome.css
+   come later and set what they need. */
+.ss-root :where(input, button, select, textarea) {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: none;
 }
 
 /* ---------------------------------------------------------------- formula bar */
@@ -263,7 +281,7 @@
   border-radius: 999px;
   /* Mixed with the theme colours so pills follow the host's light/dark mode. */
   background: color-mix(in srgb, hsl(var(--ss-h) var(--ss-s) 50%) 18%, var(--ss-background));
-  color: color-mix(in srgb, hsl(var(--ss-h) var(--ss-s) 38%) 70%, var(--ss-foreground));
+  color: color-mix(in srgb, hsl(var(--ss-h) var(--ss-s) 38%) 55%, var(--ss-foreground));
   font-size: 12px;
   line-height: 20px;
 }

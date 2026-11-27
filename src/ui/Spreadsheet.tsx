@@ -9,6 +9,7 @@ import {
   type CellAddr,
   type ChangeEvent,
   createWorkbook,
+  type Bounds,
   formatCellAddress,
   formatRange,
   inputToEditText,
@@ -24,19 +25,26 @@ import { FilterMenu } from "./FilterMenu.tsx";
 import { FormulaBar } from "./FormulaBar.tsx";
 import { Grid } from "./Grid.tsx";
 import {
+  boundsText,
   canPointRef,
   columnHasTags,
   columnTags,
   completeTag,
+  displayBounds,
   keyAction,
   moveSel,
+  runs,
   selBounds,
   selRange,
+  selRanges,
+  selRows,
   single,
   tagSuggestions,
   tagToken,
+  toDisplay,
   toStored,
   type View,
+  viewOf,
 } from "./selection.ts";
 import { TabBar } from "./TabBar.tsx";
 import { Toolbar } from "./Toolbar.tsx";
@@ -70,6 +78,10 @@ export interface Edit {
   point: [number, number] | null;
   /** Highlighted tag suggestion, -1 for none. */
   sug: number;
+  /** Suggestions dismissed with Escape (until the text changes). */
+  hide?: boolean;
+  /** The view moved to another tab to point at its cells (formula edits only). */
+  away?: boolean;
 }
 
 const ARROW: Record<string, [number, number]> = {
@@ -110,6 +122,11 @@ export class Ctl implements UiController {
   readonly idp = `ss${++uid}`;
   props: SpreadsheetProps = {};
   update: () => void = () => {};
+  /** Keeps a formula edit open when a tab is pressed (no blur, no commit). */
+  rootDown = (ev: MouseEvent): void => {
+    if (this.edit?.text.startsWith("=") && (ev.target as Element).closest?.(".ss-tab-btn"))
+      ev.preventDefault();
+  };
 
   constructor(readonly wb: Workbook) {}
 
@@ -132,12 +149,53 @@ export class Ctl implements UiController {
   }
 
   view(): View {
-    const s = this.wb.activeSheet;
-    return { rows: s.rowCount, cols: s.colCount, order: this.wb.visibleRows() };
+    return viewOf(this.wb);
   }
 
   selectedRange(): string {
     return selRange(this.syncSel(), this.view());
+  }
+
+  /** Ops of kind `op` over the displayed cells of the selection (one per run of stored rows). */
+  private onSel(o: { op: "clear" } | { op: "format"; bold?: boolean; italic?: boolean }): void {
+    const tab = this.wb.activeSheet.name;
+    const ops = selRanges(this.syncSel(), this.view()).map((range) => ({ ...o, tab, range }));
+    if (ops.length) this.apply(ops as Op[]);
+  }
+
+  undo(): boolean {
+    return !this.readOnly && this.wb.undo();
+  }
+  redo(): boolean {
+    return !this.readOnly && this.wb.redo();
+  }
+
+  /** Switches tabs. While a formula is edited, only the view moves (to point at cells there). */
+  activateTab(id: string): void {
+    const e = this.edit;
+    if (id === this.wb.activeSheet.id) return this.focusEdit();
+    if (e?.text.startsWith("=") && this.barInput) {
+      e.away = true;
+      e.src = "bar";
+      this.caret = e.caret;
+      this.wb.setActiveTab(id);
+      this.focusEdit();
+    } else {
+      this.commit();
+      this.wb.setActiveTab(id);
+      this.focusGrid();
+    }
+  }
+
+  private focusEdit(): void {
+    if (this.edit?.src === "bar") this.barInput?.focus({ preventScroll: true });
+    else this.focusGrid();
+  }
+
+  /** Back to the edited cell's tab after a cross-tab formula edit. */
+  private back(e: Edit): void {
+    if (e.sheetId !== this.wb.activeSheet.id && this.wb.getSheet(e.sheetId))
+      this.wb.setActiveTab(e.sheetId);
   }
 
   apply(ops: Op[]): ApplyResult {
@@ -171,7 +229,16 @@ export class Ctl implements UiController {
       this.sel = { ...sel, anchor: cl(sel.anchor), focus: cl(sel.focus) };
     } else
       for (const k of e.changed) if (k.sheetId === s.id) this.stamps.set(k.row, this.wb.version);
-    if (this.edit && this.edit.sheetId !== s.id) this.edit = null;
+    // A filter or sort that hides an end of the selection collapses it to a shown cell.
+    const sel = this.syncSel();
+    const v = this.view();
+    if (!displayBounds(sel, v)) {
+      const a = toDisplay(v, sel.anchor.row) < 0 ? sel.focus : sel.anchor;
+      const row = toDisplay(v, a.row) < 0 ? Math.max(0, toStored(v, 0)) : a.row;
+      this.sel = single(row, a.col);
+    }
+    const ed = this.edit;
+    if (ed && (ed.away ? !this.wb.getSheet(ed.sheetId) : ed.sheetId !== s.id)) this.edit = null;
     this.uiVer++;
     const cb = this.props.onChange;
     if (cb && e.source !== "view") cb(this.wb.snapshot(), e.ops ?? []);
@@ -237,6 +304,7 @@ export class Ctl implements UiController {
     const e = this.edit;
     if (!e) return;
     this.edit = null;
+    this.back(e);
     const s = this.wb.getSheet(e.sheetId);
     if (s && e.text !== inputToEditText(s.rows.get(e.row)?.get(e.col)?.input ?? null)) {
       const input = parseTypedInput(e.text, { asTags: e.tags !== null });
@@ -247,7 +315,9 @@ export class Ctl implements UiController {
   }
 
   cancel(): void {
+    const e = this.edit;
     this.edit = null;
+    if (e) this.back(e);
     this.update();
     this.focusGrid();
   }
@@ -258,6 +328,7 @@ export class Ctl implements UiController {
     e.text = text;
     e.caret = caret;
     e.point = null;
+    e.hide = false;
     e.sug = e.tags && tagToken(text, caret).token ? 0 : -1;
     this.update();
   }
@@ -272,7 +343,7 @@ export class Ctl implements UiController {
 
   sugs(): string[] {
     const e = this.edit;
-    return e?.tags ? tagSuggestions(e.text, e.caret, e.tags) : [];
+    return e?.tags && !e.hide ? tagSuggestions(e.text, e.caret, e.tags) : [];
   }
 
   complete(tag: string): void {
@@ -314,7 +385,10 @@ export class Ctl implements UiController {
     else if (k === "Tab") done(0, ev.shiftKey ? -1 : 1);
     else if (k === "Escape") {
       ev.preventDefault();
-      this.cancel();
+      if (sugs.length) {
+        e.hide = true;
+        this.update();
+      } else this.cancel();
     } else if (ARROW[k] && e.enter && e.src === "cell" && !e.text.startsWith("="))
       done(...ARROW[k]);
   };
@@ -327,10 +401,14 @@ export class Ctl implements UiController {
   /** Inserts (or, while dragging, replaces) a reference in the formula being edited. */
   private pointRef(a: CellAddr, b: CellAddr): void {
     const e = this.edit!;
-    const txt = formatRange({
-      start: { row: Math.min(a.row, b.row), col: Math.min(a.col, b.col) },
-      end: { row: Math.max(a.row, b.row), col: Math.max(a.col, b.col) },
-    });
+    const sh = this.wb.activeSheet;
+    const txt = formatRange(
+      {
+        start: { row: Math.min(a.row, b.row), col: Math.min(a.col, b.col) },
+        end: { row: Math.max(a.row, b.row), col: Math.max(a.col, b.col) },
+      },
+      sh.id === e.sheetId ? undefined : sh.name,
+    );
     const [s, end] = e.point ?? [e.caret, e.caret];
     e.text = e.text.slice(0, s) + txt + e.text.slice(end);
     e.point = [s, s + txt.length];
@@ -347,13 +425,15 @@ export class Ctl implements UiController {
     if (e) {
       const inp = e.src === "bar" ? this.barInput : this.cellInput;
       if (inp?.selectionStart != null) e.caret = inp.selectionStart;
-      if (e.sheetId === this.wb.activeSheet.id && (e.point || canPointRef(e.text, e.caret))) {
+      if (e.point || canPointRef(e.text, e.caret)) {
         if (!ev.shiftKey) this.dragFrom = { row, col };
         this.drag = "ref";
         this.pointRef(this.dragFrom, { row, col });
         return;
       }
+      const away = e.sheetId !== this.wb.activeSheet.id;
       this.commit();
+      if (away) return this.focusGrid();
     }
     const s = this.syncSel();
     this.drag = "cells";
@@ -404,7 +484,6 @@ export class Ctl implements UiController {
     const a = keyAction(ev, this.page);
     if (!a) return;
     const ro = this.readOnly;
-    const tab = this.wb.activeSheet.name;
     switch (a.t) {
       case "move":
         this.setSel(moveSel(this.syncSel(), this.view(), a.dr, a.dc, a.extend), true);
@@ -413,11 +492,11 @@ export class Ctl implements UiController {
         this.startEdit(a.text);
         break;
       case "clear":
-        if (!ro) this.apply([{ op: "clear", tab, range: this.selectedRange() }]);
+        if (!ro) this.onSel({ op: "clear" });
         break;
       case "undo":
       case "redo":
-        if (!ro) this.wb[a.t]();
+        this[a.t]();
         break;
       case "bold":
       case "italic":
@@ -449,11 +528,9 @@ export class Ctl implements UiController {
 
   toggle(k: "bold" | "italic"): void {
     if (this.readOnly) return;
-    const s = this.wb.activeSheet;
     const { row, col } = this.syncSel().anchor;
-    const on = !s.rows.get(row)?.get(col)?.style?.[k];
-    const flag = k === "bold" ? { bold: on } : { italic: on };
-    this.apply([{ op: "format", tab: s.name, range: this.selectedRange(), ...flag }]);
+    const on = !this.wb.activeSheet.rows.get(row)?.get(col)?.style?.[k];
+    this.onSel(k === "bold" ? { op: "format", bold: on } : { op: "format", italic: on });
   }
 
   // ---------------------------------------------------------------- clipboard
@@ -466,44 +543,49 @@ export class Ctl implements UiController {
     else ev.clipboardData.setData("text/plain", this.copy(ev.type === "cut"));
   };
 
-  /** Copies the selection (trimmed to the used area); cut also clears it. Returns the TSV. */
+  /**
+   * Copies the displayed rows of the selection in display order (trimmed to the
+   * used area); cut also clears them. Returns the TSV.
+   */
   copy(cut: boolean): string {
     const s = this.wb.activeSheet;
-    const b = selBounds(this.syncSel(), this.view());
+    const sel = this.syncSel();
+    const v = this.view();
+    const b = selBounds(sel, v);
     let mr = 0;
     let mc = 0;
     for (const [r, cells] of s.rows) {
       mr = Math.max(mr, r);
       for (const c of cells.keys()) mc = Math.max(mc, c);
     }
-    b.r2 = Math.min(b.r2, Math.max(b.r1, mr));
     b.c2 = Math.min(b.c2, Math.max(b.c1, mc));
+    let rows: number[] | undefined;
+    if (v.order) {
+      rows = selRows(sel, v);
+      while (rows.length > 1 && !s.rows.get(rows[rows.length - 1]!)?.size) rows.pop();
+    } else b.r2 = Math.min(b.r2, Math.max(b.r1, mr));
     cut &&= !this.readOnly;
-    this.clip = copyRange(s, b, cut);
-    if (cut)
-      this.apply([
-        {
-          op: "clear",
-          tab: s.name,
-          range: formatRange({ start: { row: b.r1, col: b.c1 }, end: { row: b.r2, col: b.c2 } }),
-        },
-      ]);
+    this.clip = copyRange(s, b, cut, rows);
+    if (cut) {
+      const bs: Bounds[] = rows ? runs(rows, b.c1, b.c2) : [b];
+      this.apply(bs.map((x) => ({ op: "clear", tab: s.name, range: boundsText(x) })));
+    }
     return this.clip.text;
   }
 
+  /** Pastes at the selection; rows go to successive displayed rows. */
   paste(text: string): void {
     if (this.readOnly || !text) return;
     const s = this.wb.activeSheet;
-    const sel = this.syncSel();
-    const b = selBounds(sel, this.view());
-    const ops = pasteOps(text, this.clip, b, s.name);
-    const set = ops.find((o) => o.op === "set");
-    if (!set || !this.apply(ops).ok) return;
-    const rows = set.values.length;
-    const cols = set.values[0]?.length ?? 1;
+    const v = this.view();
+    const b = displayBounds(this.syncSel(), v);
+    if (!b) return;
+    const at = v.order ? (i: number) => toStored(v, b.r1 + i) : undefined;
+    const p = pasteOps(text, this.clip, b, s.name, at);
+    if (!p.rows.length || !this.apply(p.ops).ok) return;
     this.setSel({
-      anchor: { row: b.r1, col: b.c1 },
-      focus: { row: b.r1 + rows - 1, col: b.c1 + cols - 1 },
+      anchor: { row: p.rows[0]!, col: b.c1 },
+      focus: { row: p.rows[p.rows.length - 1]!, col: b.c1 + p.cols - 1 },
     });
   }
 
@@ -554,6 +636,7 @@ export function Spreadsheet(props: SpreadsheetProps & { ref?: Ref<SpreadsheetHan
     <div
       class={`ss-root${props.class ? ` ${props.class}` : ""}${props.readOnly ? " ss-ro" : ""}`}
       style={{ height: typeof h === "number" ? `${h}px` : h }}
+      onMouseDown={c.rootDown}
     >
       {props.toolbar !== false && <Toolbar {...cp} />}
       {props.formulaBar !== false && <FormulaBar c={c} />}

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 import { MAX_ROWS } from "../core/address.ts";
 import { type FormulaNode, parseFormula, tokenize } from "./index.ts";
+import { MAX_DEPTH, MAX_FORMULA_LENGTH } from "./parser.ts";
 
 /** Compact S-expression view of an AST. */
 function show(n: FormulaNode): string {
@@ -135,5 +136,47 @@ describe("tokenizer", () => {
       "op:+",
       "name:x1y",
     ]);
+  });
+});
+
+describe("limits", () => {
+  const msg = (f: string) => {
+    const n = parseFormula(f);
+    return n.k === "e" ? n.v.message : undefined;
+  };
+  const TOO_LONG = "formula is too long (max 8192 characters)";
+  const TOO_DEEP = "formula is nested too deeply (max 64 levels)";
+
+  test("formula text up to 8,192 characters (with the =) parses; longer is #VALUE!", () => {
+    const at = "=" + "1+".repeat(4095) + "1";
+    expect(at).toHaveLength(MAX_FORMULA_LENGTH);
+    expect(parseFormula(at).k).toBe("o");
+    expect(parseFormula(at + "0")).toEqual({ k: "e", v: { error: "#VALUE!", message: TOO_LONG } });
+    expect(msg("=" + "1+".repeat(5000) + "1")).toBe(TOO_LONG);
+  });
+
+  test.each([
+    ["parentheses", (n: number) => "=" + "(".repeat(n) + "1" + ")".repeat(n)],
+    ["calls", (n: number) => "=" + "ABS(".repeat(n) + "1" + ")".repeat(n)],
+    ["unary minus", (n: number) => "=" + "-".repeat(n) + "1"],
+    ["percent", (n: number) => "=1" + "%".repeat(n)],
+    ["mixed", (n: number) => "=" + "-(".repeat(n / 2) + "1" + ")".repeat(n / 2)],
+  ])("nesting %s: 64 levels parse, 65 is #VALUE!", (_, make) => {
+    expect(MAX_DEPTH).toBe(64);
+    expect(msg(make(64))).toBeUndefined();
+    expect(msg(make(66))).toBe(TOO_DEEP);
+    expect(msg(make(1000))).toBe(TOO_DEEP);
+  });
+
+  test("65 levels of parentheses is one too many", () => {
+    expect(msg("=" + "(".repeat(65) + "1" + ")".repeat(65))).toBe(TOO_DEEP);
+    // 5,000 parentheses is over both limits; length is checked first.
+    expect(msg("=" + "(".repeat(5000) + "1" + ")".repeat(5000))).toBe(TOO_LONG);
+    expect(msg("=" + "(".repeat(4000) + "1")).toBe(TOO_DEEP);
+  });
+
+  test("operator chains do not count as nesting", () => {
+    expect(msg("=(" + "1+".repeat(63) + "(1*2)" + ")")).toBeUndefined();
+    expect(msg("=" + "A1&".repeat(2000) + "A1")).toBeUndefined();
   });
 });

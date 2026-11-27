@@ -114,8 +114,11 @@ test("convert to tags splits text cells, one set op per row", () => {
     [{ tags: ["open", "urgent"] }, 5],
     [{ tags: ["paid"] }, "=C2*2"],
   ]);
-  // Nothing left to convert.
-  expect(btn("Convert to tags").disabled).toBe(true);
+  // Nothing left to convert: no op, a message instead.
+  apply.mockClear();
+  fireEvent.click(btn("Convert to tags"));
+  expect(apply).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toBe("No text cells to convert");
 });
 
 test("convert to tags on whole columns keeps the header row", () => {

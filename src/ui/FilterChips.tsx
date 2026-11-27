@@ -5,29 +5,19 @@ import type { Filter, Scalar } from "../core/model.ts";
 import { ArrowDown, ArrowUp, Filter as FilterIcon, X } from "./icons.tsx";
 import type { ChromeProps } from "./types.ts";
 
-const MAX_LISTED = 3;
+const OPS = { equals: "=", contains: "contains", gt: ">", lt: "<", hasTag: "has tag" } as const;
 
-/** Short chip text, e.g. "B > 100", "C: has tag open", "A: x, y +2". */
+/** Chip text, one format for all kinds: `C: has tag "open"`, `B: > 100`, `C: is one of 3 values`. */
 export function filterLabel(f: Filter): string {
-  const c = indexToCol(f.col);
-  const v = (x: Scalar) => formatComputed(x);
-  switch (f.kind) {
-    case "equals":
-      return `${c} = ${v(f.value as Scalar)}`;
-    case "contains":
-      return `${c} contains ${v(f.value as Scalar)}`;
-    case "gt":
-      return `${c} > ${v(f.value as Scalar)}`;
-    case "lt":
-      return `${c} < ${v(f.value as Scalar)}`;
-    case "hasTag":
-      return `${c}: has tag ${v(f.value as Scalar)}`;
-    case "in": {
-      const list = Array.isArray(f.value) ? f.value : [f.value];
-      const more = list.length > MAX_LISTED ? ` +${list.length - MAX_LISTED}` : "";
-      return `${c}: ${list.slice(0, MAX_LISTED).map(v).join(", ")}${more}`;
-    }
-  }
+  const q = (x: Scalar) => (typeof x === "string" ? `"${x}"` : formatComputed(x));
+  const list = Array.isArray(f.value) ? f.value : [f.value];
+  const rest =
+    f.kind !== "in"
+      ? `${OPS[f.kind]} ${q(list[0]!)}`
+      : list.length === 1
+        ? `= ${q(list[0]!)}`
+        : `is one of ${list.length} values`;
+  return `${indexToCol(f.col)}: ${rest}`;
 }
 
 export function FilterChips({ ui }: ChromeProps) {
@@ -85,7 +75,7 @@ export function FilterChips({ ui }: ChromeProps) {
             onClick={(e) => ui.openFilterMenu(sort.col, e.currentTarget.getBoundingClientRect())}
           >
             {sort.dir === "asc" ? <ArrowUp size={12} /> : <ArrowDown size={12} />}
-            {`Sort ${indexToCol(sort.col)} ${sort.dir === "asc" ? "A → Z" : "Z → A"}`}
+            {`Sorted by ${indexToCol(sort.col)} ${sort.dir === "asc" ? "↑" : "↓"}`}
           </button>
           {!readOnly && (
             <button

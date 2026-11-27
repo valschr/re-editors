@@ -136,6 +136,12 @@ describe("clipboard", () => {
     expect(parseClipboard("one,two")).toEqual([["one,two"]]);
     expect(parseClipboard('"x\ny"\tz\n')).toEqual([["x\ny", "z"]]);
   });
+  test("CRLF and lone CR inside quoted cells become LF", () => {
+    expect(parseClipboard('"a\r\nb\rc"\t"d"\r\n1\t2\r\n')).toEqual([
+      ["a\nb\nc", "d"],
+      ["1", "2"],
+    ]);
+  });
   test("toClipboard", () => {
     expect(
       toClipboard([

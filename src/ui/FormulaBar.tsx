@@ -18,7 +18,7 @@ export function FormulaBar({ c }: { c: Ctl }) {
   }, [c]);
   useCaret(c, bar);
   const s = c.wb.activeSheet;
-  const e = c.edit && c.edit.sheetId === s.id ? c.edit : null;
+  const e = c.edit;
   const a = c.selection.anchor;
   const text = e ? e.text : inputToEditText(s.rows.get(a.row)?.get(a.col)?.input ?? null);
 

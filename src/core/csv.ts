@@ -110,9 +110,9 @@ export function sheetToRows(sheet: Sheet, opts?: { formulas?: boolean }): string
   return out;
 }
 
-/** Parses clipboard text (TSV as written by Excel and Sheets). */
+/** Parses clipboard text (TSV as written by Excel and Sheets); CRLF/CR inside cells become LF. */
 export function parseClipboard(text: string): string[][] {
-  return parseDelimited(text, "\t");
+  return parseDelimited(text, "\t").map((r) => r.map((f) => f.replace(/\r\n?/g, "\n")));
 }
 
 /** Rows as TSV for the clipboard. */

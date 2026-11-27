@@ -4,6 +4,19 @@ import { formatNumber } from "./format.ts";
 import { type CellInput, isTags } from "./model.ts";
 
 const NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+/** Thousands separators in standard groups: "1,200", "-1,234,567.89". */
+const GROUPED_RE = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d*)?$/;
+
+/** Number typed as Excel would accept it (plain, grouped, or a percentage); else undefined. */
+function typedNumber(t: string): number | undefined {
+  const pct = t.endsWith("%");
+  if (pct) t = t.slice(0, -1);
+  if (GROUPED_RE.test(t)) t = t.replaceAll(",", "");
+  else if (!NUMBER_RE.test(t)) return;
+  const n = Number(t);
+  if (!Number.isFinite(n)) return;
+  return pct ? Number((n / 100).toPrecision(15)) : n;
+}
 
 /** Splits "a, b,,a" into unique trimmed tags (case-insensitive dedupe). */
 export function splitTags(text: string): string[] {
@@ -22,7 +35,7 @@ export function splitTags(text: string): string[] {
 
 /**
  * Converts typed text to a cell input: "" -> null, "=…" formula and "'…"
- * forced text kept as is, full numbers -> number, TRUE/FALSE -> boolean,
+ * forced text kept as is, full numbers (also "1,200" and "5%") -> number, TRUE/FALSE -> boolean,
  * with `asTags` comma-separated tags, otherwise the text unchanged.
  */
 export function parseTypedInput(text: string, opts?: { asTags?: boolean }): CellInput {
@@ -33,10 +46,8 @@ export function parseTypedInput(text: string, opts?: { asTags?: boolean }): Cell
     return tags.length ? { tags } : null;
   }
   const t = text.trim();
-  if (NUMBER_RE.test(t)) {
-    const n = Number(t);
-    if (Number.isFinite(n)) return n;
-  }
+  const n = typedNumber(t);
+  if (n !== undefined) return n;
   const upper = t.toUpperCase();
   if (upper === "TRUE" || upper === "FALSE") return upper === "TRUE";
   return text;

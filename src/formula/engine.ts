@@ -2,7 +2,7 @@
 // recalculates dirty cells in topological order (iterative Tarjan SCC) and
 // writes results into cell.value. Cycles get #CYCLE!.
 
-import { type Computed, getCell, isFormula, type Sheet } from "../core/model.ts";
+import { type Computed, getCell, isError, isFormula, type Sheet } from "../core/model.ts";
 import { deref, err, evaluate, isRef, sheetByName, type V } from "./evaluator.ts";
 import { cellId, createGraph, type Prec, type Vertex } from "./graph.ts";
 import { type Node, parseFormula } from "./parser.ts";
@@ -14,14 +14,22 @@ interface FNode {
   precs: Prec[];
 }
 
-function walk(n: Node, cb: (n: Node) => void): void {
-  cb(n);
-  if (n.k === "u") walk(n.a, cb);
-  else if (n.k === "o") {
-    walk(n.a, cb);
-    walk(n.b, cb);
-  } else if (n.k === "f") for (const a of n.args) walk(a, cb);
+/** Visits every node (iteratively: operator chains make deep left spines). */
+function walk(root: Node, cb: (n: Node) => void): void {
+  const todo = [root];
+  while (todo.length) {
+    const n = todo.pop()!;
+    cb(n);
+    if (n.k === "u") todo.push(n.a);
+    else if (n.k === "o") todo.push(n.a, n.b);
+    else if (n.k === "f") todo.push(...n.args);
+  }
 }
+
+const sameValue = (a: Computed | undefined, b: Computed): boolean =>
+  a === b || (isError(a) && isError(b) && a.error === b.error && a.message === b.message);
+
+const failure = (e: unknown) => err("#VALUE!", e instanceof Error ? e.message : String(e));
 
 /**
  * Strongly connected components of the graph restricted to `succ`'s keys,
@@ -100,14 +108,22 @@ export const createEngine: CreateEngine = (state, options = {}) => {
       if ("value" in cell) delete cell.value;
       return;
     }
-    const ast = parseFormula(cell.input as string);
+    let ast: Node;
     const precs: Prec[] = [];
-    walk(ast, (n) => {
-      if (n.k === "r") {
-        const sh = n.sheet === undefined ? sheet : sheetByName(state, n.sheet);
-        if (sh) precs.push([sh.id, n.r1, n.c1, n.r2, n.c2]);
-      } else if (n.k === "f" && n.fn.volatile) volatile.add(id);
-    });
+    try {
+      ast = parseFormula(cell.input as string);
+      walk(ast, (n) => {
+        if (n.k === "r") {
+          const sh = n.sheet === undefined ? sheet : sheetByName(state, n.sheet);
+          if (sh) precs.push([sh.id, n.r1, n.c1, n.r2, n.c2]);
+        } else if (n.k === "f" && n.fn.volatile) volatile.add(id);
+      });
+    } catch (e) {
+      // Defence in depth: the parser enforces limits, so this is not expected.
+      ast = { k: "e", v: failure(e) };
+      precs.length = 0;
+      volatile.delete(id);
+    }
     nodes.set(id, { key: { sheetId: sheet.id, row, col }, ast, precs });
     for (const p of precs) graph.add(id, p);
   }
@@ -118,8 +134,8 @@ export const createEngine: CreateEngine = (state, options = {}) => {
     try {
       v = evaluate(ast, { state, host, now });
     } catch (e) {
-      // Only reachable on pathological input (e.g. nesting deep enough to overflow the stack).
-      return err("#VALUE!", e instanceof Error ? e.message : String(e));
+      // Not expected (the parser bounds nesting); keep the engine consistent anyway.
+      return failure(e);
     }
     const s = isRef(v) ? deref(v) : v;
     return s === null ? 0 : s;
@@ -154,7 +170,9 @@ export const createEngine: CreateEngine = (state, options = {}) => {
         const sheet = sheets.get(n.key.sheetId);
         const cell = sheet && getCell(sheet, n.key.row, n.key.col);
         if (!cell) continue;
-        cell.value = cyclic ? err("#CYCLE!", "circular reference") : compute(n.ast, sheet);
+        const v = cyclic ? err("#CYCLE!", "circular reference") : compute(n.ast, sheet);
+        if (sameValue(cell.value, v)) continue;
+        cell.value = v;
         done.push(n.key);
       }
     }

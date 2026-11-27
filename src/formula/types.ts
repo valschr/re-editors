@@ -21,6 +21,10 @@ export interface FormulaEngine {
    * Re-parses every formula cell in the state, rebuilds the dependency graph
    * and recalculates everything. Called on load and after structural changes
    * (row/column insert or delete, tab add/rename/delete/move).
+   * Returns the formula cells whose computed value changed (compared with the
+   * `value` the cell held before; errors compare by code and message). A cell
+   * without a previous value (new formula, first load) counts as changed.
+   * Never throws on formula content: bad formulas become error values.
    */
   rebuild(): CellKey[];
   /**
@@ -28,7 +32,7 @@ export interface FormulaEngine {
    * written (formula or not, including cells that were deleted). Re-registers
    * those cells' dependencies, then recomputes all transitive dependents in
    * topological order, plus volatile cells (TODAY, NOW).
-   * Returns every formula cell whose value was recomputed.
+   * Returns the recomputed formula cells whose value changed (as for rebuild).
    */
   update(changed: CellKey[]): CellKey[];
   /** Counters for tests and profiling. */

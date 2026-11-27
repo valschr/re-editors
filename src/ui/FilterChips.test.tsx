@@ -22,12 +22,14 @@ test("renders nothing without filters or sort", () => {
 test("labels every filter kind", () => {
   const f = (kind: "equals" | "contains" | "gt" | "lt" | "hasTag" | "in", value: unknown) =>
     filterLabel({ col: 2, kind, value } as Parameters<typeof filterLabel>[0]);
-  expect(f("hasTag", "open")).toBe("C: has tag open");
-  expect(f("gt", 100)).toBe("C > 100");
-  expect(f("lt", 0.5)).toBe("C < 0.5");
-  expect(f("equals", "x")).toBe("C = x");
-  expect(f("contains", "ab")).toBe("C contains ab");
-  expect(f("in", ["a", 2, true, "d", "e"])).toBe("C: a, 2, TRUE +2");
+  expect(f("hasTag", "open")).toBe('C: has tag "open"');
+  expect(f("gt", 100)).toBe("C: > 100");
+  expect(f("lt", 0.5)).toBe("C: < 0.5");
+  expect(f("equals", "x")).toBe('C: = "x"');
+  expect(f("equals", 7)).toBe("C: = 7");
+  expect(f("contains", "ab")).toBe('C: contains "ab"');
+  expect(f("in", ["a", 2, true])).toBe("C: is one of 3 values");
+  expect(f("in", ["Done"])).toBe('C: = "Done"');
 });
 
 test("one chip per filter plus a sort chip; × removes each", () => {
@@ -37,14 +39,14 @@ test("one chip per filter plus a sort chip; × removes each", () => {
     { op: "sort", column: "B", dir: "desc" },
   ]);
   const items = screen.getAllByRole("listitem").map((e) => e.textContent);
-  expect(items).toEqual(["C: has tag open", "B > 100", "Sort B Z → A"]);
+  expect(items).toEqual(['C: has tag "open"', "B: > 100", "Sorted by B ↓"]);
 
-  fireEvent.click(screen.getByRole("button", { name: "Remove filter B > 100" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove filter B: > 100" }));
   expect(wb.activeSheet.filters.map((f) => f.col)).toEqual([2]);
   fireEvent.click(screen.getByRole("button", { name: "Remove sort" }));
   expect(wb.activeSheet.sort).toBeUndefined();
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: "Remove filter C: has tag open" }));
+  fireEvent.click(screen.getByRole("button", { name: 'Remove filter C: has tag "open"' }));
   expect(wb.activeSheet.filters).toEqual([]);
   expect(screen.queryByRole("list")).toBeNull();
 });
@@ -61,7 +63,7 @@ test("clear filters removes all filters at once", () => {
 
 test("clicking a chip opens the filter menu for its column", () => {
   const { ui } = setup([{ op: "filter", column: "C", hasTag: "open" }]);
-  const chip = screen.getByRole("button", { name: "C: has tag open" });
+  const chip = screen.getByRole("button", { name: 'C: has tag "open"' });
   expect(chip.getAttribute("title")).toBe("Edit filter on column C (Status)");
   fireEvent.click(chip);
   expect(ui.openFilterMenu.mock.calls[0]![0]).toBe(2);
@@ -70,7 +72,7 @@ test("clicking a chip opens the filter menu for its column", () => {
 test("chips appear when a filter is added", () => {
   const { wb } = setup();
   void act(() => void wb.apply([{ op: "filter", column: "A", contains: "o" }]));
-  expect(screen.getByRole("listitem").textContent).toBe("A contains o");
+  expect(screen.getByRole("listitem").textContent).toBe('A: contains "o"');
 });
 
 test("readOnly hides the remove buttons", () => {

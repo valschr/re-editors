@@ -3,10 +3,12 @@
 import {
   type Bounds,
   formatCellAddress,
+  formatRange,
   indexToCol,
   isTags,
   type Sheet,
   splitTags,
+  type Workbook,
 } from "../core/index.ts";
 import type { Selection } from "./types.ts";
 
@@ -16,6 +18,12 @@ export interface View {
   cols: number;
   order: number[] | null;
 }
+
+/** The active sheet's view. */
+export const viewOf = (wb: Workbook): View => {
+  const s = wb.activeSheet;
+  return { rows: s.rowCount, cols: s.colCount, order: wb.visibleRows() };
+};
 
 /** Reference highlight colours (classes ss-ref0..5). */
 export const REF_COLORS = 6;
@@ -78,6 +86,36 @@ export function displayBounds(s: Selection, v: View): Bounds | null {
   const f = toDisplay(v, s.focus.row);
   if (a < 0 || f < 0) return null;
   return { ...b, r1: Math.min(a, f), r2: Math.max(a, f) };
+}
+
+/** Stored rows shown in the selection, in display order (filtered/sorted views only). */
+export function selRows(s: Selection, v: View): number[] {
+  const b = displayBounds(s, v);
+  return b && v.order ? v.order.slice(b.r1, b.r2 + 1) : [];
+}
+
+/** Bounds per run of consecutive stored rows (ascending) in `rows`. */
+export function runs(rows: number[], c1: number, c2: number): Bounds[] {
+  const out: Bounds[] = [];
+  for (const r of [...rows].sort((x, y) => x - y)) {
+    const l = out[out.length - 1];
+    if (l && l.r2 + 1 === r) l.r2 = r;
+    else out.push({ r1: r, r2: r, c1, c2 });
+  }
+  return out;
+}
+
+export const boundsText = (b: Bounds): string =>
+  formatRange({ start: { row: b.r1, col: b.c1 }, end: { row: b.r2, col: b.c2 } });
+
+/**
+ * A1 ranges of the cells shown in the selection: one per run of stored rows in
+ * a filtered or sorted view (hidden rows are skipped), else the single range.
+ */
+export function selRanges(s: Selection, v: View): string[] {
+  if (!v.order) return [selRange(s, v)];
+  const b = selBounds(s, v);
+  return runs(selRows(s, v), b.c1, b.c2).map(boundsText);
 }
 
 /** Moves the anchor (or the focus when extending) by display rows and columns. */

@@ -58,6 +58,17 @@ describe("set", () => {
     ]);
     expect(wb.read("A1:D1").values).toEqual([["12", "TRUE", "a, b", "=x"]]);
     expect(wb.read("A1:D1").inputs).toEqual([["12", "TRUE", { tags: ["a", "b"] }, "'=x"]]);
+    ok(wb, [{ op: "set", range: "A2", values: [[{ tags: ["a", "A", " Paid ", "paid", "b"] }]] }]);
+    expect(wb.read("A2").inputs).toEqual([[{ tags: ["a", "Paid", "b"] }]]);
+  });
+  test("tag names cannot contain commas", () => {
+    const wb = createWorkbook();
+    const [e] = fail(wb, [{ op: "set", range: "A1", values: [[{ tags: ["ok", "has,comma"] }]] }]);
+    expect(e!.code).toBe("invalid_values");
+    expect(e!.message).toContain("tag names cannot contain commas");
+    expect(fail(wb, [{ op: "setTagColor", tag: "a,b", color: "red" }])[0]!.code).toBe(
+      "invalid_field",
+    );
     ok(wb, [{ op: "set", range: "A1", values: [[null]] }]);
     expect(wb.getCell("Sheet1", 0, 0)).toBeUndefined();
   });
@@ -190,6 +201,19 @@ describe("rows and columns", () => {
     );
     expect(fail(wb, [{ op: "insertRows", at: 1002 }])[0]!.code).toBe("out_of_range");
   });
+  test("deleteRows past the end is an error; insert may append at rowCount + 1", () => {
+    const wb = createWorkbook();
+    const [e] = fail(wb, [{ op: "deleteRows", at: 999, count: 5 }]);
+    expect(e!.code).toBe("out_of_range");
+    expect(e!.message).toBe(
+      'ops[0]: rows 999-1003 are beyond the sheet "Sheet1" (1000 rows); delete within 1-1000',
+    );
+    ok(wb, [{ op: "deleteRows", at: 999, count: 2 }]);
+    expect(wb.activeSheet.rowCount).toBe(998);
+    ok(wb, [{ op: "insertRows", at: 999, count: 2 }]);
+    expect(wb.activeSheet.rowCount).toBe(1000);
+    expect(fail(wb, [{ op: "insertRows", at: 1002 }])[0]!.message).toContain("insert at 1-1001");
+  });
   test("insertCols shifts cells, widths, filters, sort; undo", () => {
     const wb = createWorkbook();
     ok(wb, [
@@ -228,6 +252,14 @@ describe("rows and columns", () => {
     expect(fail(wb, [{ op: "deleteCols", at: "AA" }])[0]!.message).toBe(
       'ops[0]: column AA does not exist; "Sheet1" has columns A-Z',
     );
+    expect(fail(wb, [{ op: "deleteCols", at: "Y", count: 3 }])[0]!.message).toBe(
+      'ops[0]: columns Y-AA are beyond the sheet "Sheet1" (26 columns, A-Z)',
+    );
+    ok(wb, [{ op: "insertCols", at: "AA" }]);
+    expect(wb.activeSheet.colCount).toBe(27);
+    expect(fail(wb, [{ op: "insertCols", at: "AC" }])[0]!.code).toBe("out_of_range");
+    ok(wb, [{ op: "deleteCols", at: "Z", count: 2 }]);
+    expect(wb.activeSheet.colCount).toBe(25);
   });
 });
 

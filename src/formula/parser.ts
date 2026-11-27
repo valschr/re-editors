@@ -2,7 +2,9 @@
 // comparison, &, + -, * /, ^, postfix %, unary minus. Unary minus binds
 // tighter than ^, so =-2^2 is 4. Syntax errors become a #VALUE! node with a
 // message; unknown functions and names become #NAME? nodes (as in Excel,
-// IFERROR can catch them).
+// IFERROR can catch them). Operator chains are parsed in a loop (left-deep
+// trees, which the evaluator walks iteratively); the remaining recursion is
+// bounded by MAX_DEPTH, and text by MAX_FORMULA_LENGTH, as in Excel.
 
 import { MAX_COLS, MAX_ROWS } from "../core/address.ts";
 import type { ErrorCode, ErrorValue } from "../core/model.ts";
@@ -46,7 +48,12 @@ const PREC: Record<string, number> = {
   "^": 5,
 };
 
+/** Excel's limits: formula text length (with the "=") and nesting levels. */
+export const MAX_FORMULA_LENGTH = 8192;
+export const MAX_DEPTH = 64;
+
 class SyntaxErr extends Error {}
+class DepthErr extends Error {}
 
 const errNode = (error: ErrorCode, message: string): Node => ({ k: "e", v: { error, message } });
 
@@ -62,6 +69,12 @@ export function parse(src: string): Node {
     throw new SyntaxErr(msg);
   };
   const isOp = (t: Token | undefined, op: string) => t?.type === "op" && t.text === op;
+  // Nesting of parentheses, calls, unary and % operators (the AST depth that
+  // operator chains do not add to).
+  let depth = 0;
+  const nest = () => {
+    if (++depth > MAX_DEPTH) throw new DepthErr();
+  };
 
   function expr(min: number): Node {
     let left = unary();
@@ -78,13 +91,20 @@ export function parse(src: string): Node {
     const t = toks[i];
     if (isOp(t, "-") || isOp(t, "+")) {
       i++;
-      return { k: "u", op: t!.text, a: unary() };
+      nest();
+      const n: Node = { k: "u", op: t!.text, a: unary() };
+      depth--;
+      return n;
     }
     let n = primary();
+    let pct = 0;
     while (isOp(toks[i], "%")) {
       i++;
+      nest();
+      pct++;
       n = { k: "u", op: "%", a: n };
     }
+    depth -= pct;
     return n;
   }
 
@@ -104,9 +124,11 @@ export function parse(src: string): Node {
       case "name":
         return errNode("#NAME?", `unknown name ${t.text}`);
       case "(": {
+        nest();
         const n = expr(0);
         if (toks[i]?.type !== ")") fail(`expected ")" but found ${show(toks[i])}`);
         i++;
+        depth--;
         return n;
       }
       case "func":
@@ -117,6 +139,7 @@ export function parse(src: string): Node {
 
   function call(rawName: string): Node {
     i++; // "("
+    nest();
     const args: Node[] = [];
     if (toks[i]?.type === ")") i++;
     else {
@@ -128,6 +151,7 @@ export function parse(src: string): Node {
         if (sep?.type !== ",") fail(`expected "," or ")" but found ${show(sep)}`);
       }
     }
+    depth--;
     const name = rawName.toUpperCase();
     const fn = FUNCS[name];
     if (!fn) return errNode("#NAME?", `unknown function ${rawName}`);
@@ -150,6 +174,8 @@ export function parse(src: string): Node {
     return n;
   } catch (e) {
     if (e instanceof SyntaxErr) return errNode("#VALUE!", `syntax error: ${e.message}`);
+    if (e instanceof DepthErr)
+      return errNode("#VALUE!", `formula is nested too deeply (max ${MAX_DEPTH} levels)`);
     throw e;
   }
 }
@@ -171,7 +197,10 @@ export function parseFormula(formula: string): Node {
   let n = cache.get(formula);
   if (!n) {
     if (cache.size >= 10_000) cache.clear();
-    n = parse(formula.startsWith("=") ? formula.slice(1) : formula);
+    n =
+      formula.length > MAX_FORMULA_LENGTH
+        ? errNode("#VALUE!", `formula is too long (max ${MAX_FORMULA_LENGTH} characters)`)
+        : parse(formula.startsWith("=") ? formula.slice(1) : formula);
     cache.set(formula, n);
   }
   return n;

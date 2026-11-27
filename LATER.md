@@ -16,6 +16,8 @@ built; each needs the owner's go-ahead.
 ## Formatting and display
 
 - Number formats: currency, percent, fixed decimals, thousands separators.
+- Typed currency (`$5`, `€1,200`) parsed to numbers with a currency format; v1
+  keeps it as text (`1,200` and `5%` already parse to numbers).
 - Dates as a display format (serials are numbers in v1).
 - Conditional formatting and data validation.
 - Merged cells, comments, images, charts.

@@ -143,3 +143,144 @@ describe("formulas through the workbook", () => {
     expect(per).toBeLessThan(5);
   });
 });
+
+describe("formula limits through apply", () => {
+  test("over-long and deeply nested formulas are error values; the workbook reopens", () => {
+    const wb = createWorkbook();
+    const long = "=" + "1+".repeat(5000) + "1";
+    const refs = "=" + Array.from({ length: 4000 }, (_, i) => `A${i + 2}`).join("+");
+    const deep = "=" + "(".repeat(5000) + "1" + ")".repeat(5000);
+    const nested = "=" + "(".repeat(65) + "1" + ")".repeat(65);
+    const atLimit = "=" + "1+".repeat(4095) + "1";
+    const res = ok(wb, [{ op: "set", range: "A1", values: [[long, refs, deep, nested, atLimit]] }]);
+    expect(res.formulaErrors.map((e) => [e.cell, e.message])).toEqual([
+      ["Sheet1!A1", "formula is too long (max 8192 characters)"],
+      ["Sheet1!B1", "formula is too long (max 8192 characters)"],
+      ["Sheet1!C1", "formula is too long (max 8192 characters)"],
+      ["Sheet1!D1", "formula is nested too deeply (max 64 levels)"],
+    ]);
+    expect(value(wb, "E1")).toBe(4096);
+    expect(wb.canUndo()).toBe(true);
+    const reopened = createWorkbook(wb.snapshot());
+    expect(reopened.read("A1:E1").values).toEqual(wb.read("A1:E1").values);
+    // Structural ops rewrite and re-register them without trouble.
+    ok(wb, [
+      { op: "insertRows", at: 1 },
+      { op: "insertCols", at: "A" },
+    ]);
+    expect(value(wb, "F2")).toBe(4096);
+  });
+
+  test("a snapshot with pathological formulas loads", () => {
+    const wb = createWorkbook({
+      version: 1,
+      sheets: [
+        { name: "S", cells: { A1: "=" + "-".repeat(9000) + "1", A2: "=" + "ABS(".repeat(100) } },
+      ],
+    });
+    expect(wb.read("A1:A2").errors.map((e) => e.error)).toEqual(["#VALUE!", "#VALUE!"]);
+  });
+});
+
+describe("changed and formulaErrors list only what the batch affected", () => {
+  const PLAN_EXAMPLE = [
+    { op: "addTab", name: "Budget" },
+    {
+      op: "set",
+      range: "A1",
+      values: [
+        ["Item", "Cost", "Status"],
+        ["Rent", 1200, { tags: ["paid"] }],
+        ["Food", 450, { tags: ["open", "urgent"] }],
+      ],
+    },
+    { op: "set", range: "B4", values: [["=SUM(B2:B3)"]] },
+    { op: "format", range: "A1:C1", bold: true },
+    { op: "filter", column: "C", hasTag: "open" },
+  ];
+
+  /** A workbook with formulas and errors on two other tabs. */
+  function busy() {
+    const wb = createWorkbook();
+    const col = Array.from({ length: 50 }, (_, i) => [i, `=A${i + 1}*2`]);
+    ok(wb, [
+      { op: "set", range: "A1", values: col },
+      { op: "set", range: "C1", values: [["=1/0", "=FOO()", "=Data!A1+1", "=SUM(A:A)"]] },
+      { op: "addTab", name: "Data" },
+      { op: "set", range: "A1", values: [[5, "=Sheet1!B50"]] },
+    ]);
+    return wb;
+  }
+
+  test("the plan's example batch reports only its own cells", () => {
+    const wb = busy();
+    const res = ok(wb, PLAN_EXAMPLE);
+    expect(res.changed).toEqual([
+      "Budget!A1",
+      "Budget!B1",
+      "Budget!C1",
+      "Budget!A2",
+      "Budget!B2",
+      "Budget!C2",
+      "Budget!A3",
+      "Budget!B3",
+      "Budget!C3",
+      "Budget!B4",
+    ]);
+    expect(res.formulaErrors).toEqual([]);
+  });
+
+  test("moveTab and renameTab with no value changes report nothing; undo/redo notify nothing extra", () => {
+    const wb = busy();
+    const events: number[] = [];
+    wb.subscribe((e) => events.push(e.changed.length));
+    expect(ok(wb, [{ op: "moveTab", tab: "Data", index: 0 }])).toEqual({
+      ok: true,
+      changed: [],
+      formulaErrors: [],
+    });
+    const renamed = ok(wb, [{ op: "renameTab", tab: "Data", name: "Facts" }]);
+    expect(renamed.changed).toEqual([]);
+    expect(renamed.formulaErrors).toEqual([]);
+    expect(wb.read("Sheet1!E1").inputs[0]![0]).toBe("=Facts!A1+1");
+    wb.undo();
+    wb.redo();
+    expect(events).toEqual([0, 0, 0, 0]);
+  });
+
+  test("a structural op that changes values reports them", () => {
+    const wb = busy();
+    const res = ok(wb, [{ op: "deleteTab", tab: "Data" }]);
+    expect(res.changed).toEqual(["Sheet1!E1"]);
+    expect(res.formulaErrors).toEqual([
+      expect.objectContaining({ cell: "Sheet1!E1", error: "#REF!" }),
+    ]);
+    // Inserting a row above the 50-row column moves cells but changes no values.
+    expect(ok(wb, [{ op: "insertRows", at: 1 }]).changed).toEqual([]);
+    // Deleting the row holding 1 moves every formula and changes only the sum.
+    expect(ok(wb, [{ op: "deleteRows", at: 3 }]).changed).toEqual(["Sheet1!F2"]);
+    expect(value(wb, "F2")).toBe(1224);
+  });
+
+  test("cells written before a structural op are reported at their final positions", () => {
+    const wb = createWorkbook();
+    const events: string[][] = [];
+    wb.subscribe((e) => events.push(e.changed.map((k) => `${k.row},${k.col}`)));
+    const res = ok(wb, [
+      { op: "set", range: "A5", values: [[1, 2]] },
+      { op: "set", range: "A2", values: [["x"]] },
+      { op: "insertRows", at: 3, count: 2 },
+      { op: "deleteCols", at: "A" },
+      { op: "set", range: "C1", values: [["=A7+1"]] },
+    ]);
+    expect(res.changed).toEqual(["Sheet1!A7", "Sheet1!C1"]);
+    expect(value(wb, "C1")).toBe(3);
+    wb.undo();
+    wb.redo();
+    expect(events.map((e) => [...new Set(e)].sort())).toEqual([
+      ["0,2", "6,0"],
+      ["0,3", "1,0", "4,0", "4,1"], // undo: C1 was written after column A was deleted
+      ["0,2", "6,0"],
+    ]);
+  });
+});

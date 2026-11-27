@@ -69,6 +69,33 @@ export function setProp<T extends object, K extends keyof T>(
   tx.log.push((t) => setProp(t, obj, key, had ? old : undefined, kind));
 }
 
+/**
+ * Moves the cells tracked so far in `tx` for a row/column insert or delete on
+ * a sheet (dropping those in a deleted block), so a batch reports cells at
+ * their final positions. Records the inverse, so undo reports them correctly too.
+ */
+export function shiftTracked(
+  tx: Tx,
+  sheetId: string,
+  axis: "row" | "col",
+  at: number,
+  count: number,
+  insert: boolean,
+): void {
+  const gone = new Set<CellKey>();
+  for (const k of tx.touched) {
+    if (k.sheetId !== sheetId || k[axis] < at) continue;
+    if (insert) k[axis] += count;
+    else if (k[axis] >= at + count) k[axis] -= count;
+    else gone.add(k);
+  }
+  if (gone.size) {
+    tx.touched = tx.touched.filter((k) => !gone.has(k));
+    tx.inputs = tx.inputs.filter((k) => !gone.has(k));
+  }
+  tx.log.push((t) => shiftTracked(t, sheetId, axis, at, count, !insert));
+}
+
 /** Runs a log backwards; returns what the reversal changed. */
 export function revert(log: readonly Inverse[]): Tx {
   const tx = createTx();

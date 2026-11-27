@@ -44,6 +44,12 @@ export function fakeUi(wb: Workbook = createWorkbook(), readOnly = false): FakeU
     focusGrid: vi.fn<() => void>(),
     openFilterMenu: vi.fn<(col: number, anchor: DOMRect) => void>(),
     startEdit: vi.fn<(initialText?: string) => void>(),
+    undo: () => !ui.readOnly && wb.undo(),
+    redo: () => !ui.readOnly && wb.redo(),
+    activateTab(id) {
+      wb.setActiveTab(id);
+      ui.focusGrid();
+    },
   };
   return ui;
 }

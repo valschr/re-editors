@@ -35,6 +35,7 @@ import {
   X,
 } from "./icons.tsx";
 import { Menu, MenuItem, MenuSeparator, selectionBounds } from "./popover.tsx";
+import { selBounds, selRanges, selRows, viewOf } from "./selection.ts";
 import type { ChromeProps, UiController } from "./types.ts";
 
 interface ButtonProps {
@@ -68,21 +69,23 @@ function ToolButton(p: ButtonProps) {
 
 const Sep = () => <span class="ss-tool-sep" aria-hidden="true" />;
 
-/** One `set` op per row that holds text cells, converting them to tags. */
+/**
+ * One `set` op per row that holds text cells, converting them to tags. Only
+ * displayed rows count in a filtered or sorted view. Scans the sheet: call it
+ * on demand, not per render.
+ */
 export function tagOps(ui: UiController): Op[] {
   const sheet = ui.wb.activeSheet;
-  const b = selectionBounds(ui);
+  const v = viewOf(ui.wb);
+  const s = ui.selection;
+  const b = selBounds(s, v);
+  const shown = v.order && new Set(selRows(s, v));
   // A whole-column selection keeps the header row (row 1) as text.
-  const r1 = b.whole === "cols" || b.whole === "all" ? Math.max(1, b.r1) : b.r1;
+  const r1 = s.mode === "cols" || s.mode === "all" ? Math.max(1, b.r1) : b.r1;
   const ops: Op[] = [];
-  const span = b.r2 - r1 + 1;
-  const rows =
-    span <= sheet.rows.size
-      ? Array.from({ length: Math.max(0, span) }, (_, i) => r1 + i)
-      : [...sheet.rows.keys()].filter((r) => r >= r1 && r <= b.r2).sort((x, y) => x - y);
-  for (const r of rows) {
-    const row = sheet.rows.get(r);
-    if (!row) continue;
+  for (const r of [...sheet.rows.keys()].sort((x, y) => x - y)) {
+    if (r < r1 || r > b.r2 || (shown && !shown.has(r))) continue;
+    const row = sheet.rows.get(r)!;
     let first = -1;
     let last = -1;
     for (const [c, cell] of row) {
@@ -147,11 +150,12 @@ export function Toolbar({ ui }: ChromeProps) {
   const letter = indexToCol(col);
   const style: CellStyle = wb.getCell(sheet.name, active.row, col)?.style ?? {};
   const b = selectionBounds(ui);
-  const nRows = b.r2 - b.r1 + 1;
+  // In a filtered or sorted view, row edits act on the active cell's stored row.
+  const rb = wb.visibleRows() ? { r1: active.row, r2: active.row } : b;
+  const nRows = rb.r2 - rb.r1 + 1;
   const nCols = b.c2 - b.c1 + 1;
   const sorted = sheet.sort?.col === col ? sheet.sort.dir : undefined;
   const filtered = sheet.filters.some((f) => f.col === col);
-  const tags = readOnly ? [] : tagOps(ui);
 
   const run = (ops: Op[]) => {
     if (!ops.length) return;
@@ -170,13 +174,16 @@ export function Toolbar({ ui }: ChromeProps) {
     if (menu?.name === name || !btn) setMenu(null);
     else setMenu({ name, rect: btn.getBoundingClientRect() });
   };
+  /** Ops over the displayed cells of the selection (one per run of stored rows). */
+  const onSel = (o: Record<string, unknown>) =>
+    selRanges(ui.selection, viewOf(wb)).map((range) => ({ ...o, range }) as Op);
   const fmt = (k: keyof CellStyle) => () => {
-    run([{ op: "format", range: ui.selectedRange(), [k]: !style[k] }]);
+    run(onSel({ op: "format", [k]: !style[k] }));
     ui.focusGrid();
   };
   const history = (redo: boolean) => () => {
-    if (redo) wb.redo();
-    else wb.undo();
+    if (redo) ui.redo();
+    else ui.undo();
     ui.focusGrid();
   };
 
@@ -244,7 +251,16 @@ export function Toolbar({ ui }: ChromeProps) {
         <ArrowUpDown />
       </ToolButton>
       <Sep />
-      <ToolButton label="Convert to tags" disabled={!tags.length} onClick={act(tags)}>
+      <ToolButton
+        label="Convert to tags"
+        disabled={readOnly}
+        onClick={() => {
+          const ops = tagOps(ui);
+          if (ops.length) run(ops);
+          else setError("No text cells to convert");
+          done();
+        }}
+      >
         <Tags />
       </ToolButton>
       <ToolButton
@@ -306,19 +322,19 @@ export function Toolbar({ ui }: ChromeProps) {
             label={`Insert ${s(nRows)}row${nRows > 1 ? "s" : ""} above`}
             icon={<Rows3 />}
             disabled={rowsBlocked}
-            onSelect={act([{ op: "insertRows", at: b.r1 + 1, count: nRows }])}
+            onSelect={act([{ op: "insertRows", at: rb.r1 + 1, count: nRows }])}
           />
           <MenuItem
             label={`Insert ${s(nRows)}row${nRows > 1 ? "s" : ""} below`}
             icon={<Rows3 />}
             disabled={rowsBlocked}
-            onSelect={act([{ op: "insertRows", at: b.r2 + 2, count: nRows }])}
+            onSelect={act([{ op: "insertRows", at: rb.r2 + 2, count: nRows }])}
           />
           <MenuItem
-            label={nRows > 1 ? `Delete rows ${b.r1 + 1}–${b.r2 + 1}` : `Delete row ${b.r1 + 1}`}
+            label={nRows > 1 ? `Delete rows ${rb.r1 + 1}–${rb.r2 + 1}` : `Delete row ${rb.r1 + 1}`}
             icon={<Trash2 />}
             disabled={rowsBlocked}
-            onSelect={act([{ op: "deleteRows", at: b.r1 + 1, count: nRows }])}
+            onSelect={act([{ op: "deleteRows", at: rb.r1 + 1, count: nRows }])}
           />
           <MenuSeparator />
           <MenuItem
@@ -348,7 +364,7 @@ export function Toolbar({ ui }: ChromeProps) {
             label="Clear selected cells"
             icon={<Eraser />}
             disabled={readOnly}
-            onSelect={act([{ op: "clear", range: ui.selectedRange() }])}
+            onSelect={() => act(onSel({ op: "clear" }))()}
           />
           <MenuSeparator />
           <MenuItem

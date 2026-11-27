@@ -11,7 +11,11 @@ import type {
   WorkbookSnapshot,
 } from "../core/index.ts";
 
-/** Selection inside the active sheet. Rows are STORED (0-based) row indices. */
+/**
+ * Selection inside the active sheet. Rows are STORED (0-based) row indices; in
+ * a filtered or sorted view the selection covers the DISPLAYED rows between
+ * the anchor's and the focus's display positions (hidden rows are not part of it).
+ */
 export interface Selection {
   /** Where the selection started (the active cell). */
   anchor: CellAddr;
@@ -40,6 +44,14 @@ export interface UiController {
   openFilterMenu(col: number, anchor: DOMRect): void;
   /** Starts editing the active cell (e.g. after a toolbar action). */
   startEdit(initialText?: string): void;
+  /** Undo / redo one batch; false (no-op) when readOnly or nothing to do. */
+  undo(): boolean;
+  redo(): boolean;
+  /**
+   * Switches to a tab by id. While a formula is being edited, only the view
+   * switches (the edit stays open so cells there can be referenced).
+   */
+  activateTab(id: string): void;
 }
 
 /** Props for chrome components: <Toolbar ui />, <TabBar ui />, <FilterChips ui />. */

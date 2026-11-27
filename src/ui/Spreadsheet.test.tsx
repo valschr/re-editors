@@ -462,6 +462,260 @@ describe("tags", () => {
     fireEvent.keyDown(editor()!, { key: "Enter" });
     expect(input("A4")).toEqual({ tags: ["urgent", "open"] });
   });
+
+  test("Escape first closes the suggestion list, then cancels the edit", () => {
+    const { key, editor, input } = setup(seed);
+    key("ArrowDown");
+    key("ArrowDown");
+    key("ArrowDown");
+    key("u");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    fireEvent.keyDown(editor()!, { key: "Escape" });
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    expect(editor()!.value).toBe("u");
+    // Enter now commits the typed text instead of completing.
+    type(editor()!, "ur");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    fireEvent.keyDown(editor()!, { key: "Escape" });
+    fireEvent.keyDown(editor()!, { key: "Escape" });
+    expect(editor()).toBeNull();
+    expect(input("A4")).toBe(null);
+  });
+});
+
+describe("filtered and sorted views act on displayed rows only", () => {
+  // Sorted Z→A the display is: 1 H, 4 c, 2 b, 3 a.
+  const sorted: Op[] = [
+    {
+      op: "set",
+      range: "A1",
+      values: [
+        ["H", "N"],
+        ["b", 2],
+        ["a", 3],
+        ["c", 4],
+      ],
+    },
+    { op: "sort", column: "A", dir: "desc" },
+  ];
+  const rows = (grid: HTMLElement) =>
+    [...grid.querySelectorAll(".ss-rh")].map((e) => Number(e.textContent));
+  /** Click a stored cell, then Shift+Down `n` times. */
+  const pick = (t: ReturnType<typeof setup>, row: number, col: number, n = 1) => {
+    fireEvent.mouseDown(t.cell(row, col));
+    fireEvent.mouseUp(window);
+    for (let i = 0; i < n; i++) t.key("ArrowDown", { shiftKey: true });
+  };
+
+  test("sorted: Delete clears only the two displayed rows, one op per run, one undo step", () => {
+    const t = setup(sorted);
+    expect(rows(t.grid).slice(0, 5)).toEqual([1, 4, 2, 3, 5]);
+    pick(t, 3, 0); // A4, then the row shown below it: A2
+    // Overlay spans the two display rows; both gutter cells are tinted.
+    const sel = t.grid.querySelector(".ss-sel") as HTMLElement;
+    expect([sel.style.top, sel.style.height]).toEqual(["28px", "56px"]);
+    const tinted = [...t.grid.querySelectorAll(".ss-rh.ss-hsel")].map((e) => e.textContent);
+    expect(tinted).toEqual(["4", "2"]);
+    const spy = vi.spyOn(t.wb, "apply");
+    t.key("Delete");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]![0]).toEqual([
+      { op: "clear", tab: "Sheet1", range: "A2" },
+      { op: "clear", tab: "Sheet1", range: "A4" },
+    ]);
+    expect(t.wb.read("A2:A4").values).toEqual([[null], ["a"], [null]]);
+    t.wb.undo();
+    expect(t.wb.read("A2:A4").values).toEqual([["b"], ["a"], ["c"]]);
+  });
+
+  test("sorted: Cmd+B and the toolbar format and clear only the displayed rows", () => {
+    const t = setup(sorted);
+    pick(t, 3, 0);
+    t.key("b", { metaKey: true });
+    expect(Object.keys(t.wb.read("A1:A4").styles).sort()).toEqual(["A2", "A4"]);
+    fireEvent.click(screen.getByRole("button", { name: "Italic" }));
+    expect(Object.keys(t.wb.read("A1:A4").styles).sort()).toEqual(["A2", "A4"]);
+    expect(t.wb.read("A2").styles.A2).toEqual({ bold: true, italic: true });
+    pick(t, 3, 0); // the sort keeps the same display, reselect
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Clear selected cells" }));
+    expect(t.v("A3")).toBe("a");
+    expect([t.v("A2"), t.v("A4")]).toEqual([null, null]);
+  });
+
+  test("sorted: copy gives display order; cut clears only those rows", () => {
+    const t = setup(sorted);
+    pick(t, 3, 0);
+    t.key("ArrowRight", { shiftKey: true });
+    expect(clip(t.grid, "copy")).toBe("c\t4\nb\t2");
+    clip(t.grid, "cut");
+    expect(t.wb.read("A2:B4").values).toEqual([
+      [null, null],
+      ["a", 3],
+      [null, null],
+    ]);
+  });
+
+  test("sorted: paste fills successive displayed rows; internal paste shifts per row", () => {
+    const t = setup(sorted);
+    pick(t, 3, 1, 0); // B4, displayed first
+    clip(t.grid, "paste", "x\ny\nz");
+    // Display order 4, 2, 3 receives x, y, z.
+    expect(t.wb.read("B2:B4").values).toEqual([["y"], ["z"], ["x"]]);
+    expect(t.addr()).toBe("B3:B4");
+  });
+
+  test("sorted: Convert to tags touches only the displayed rows", () => {
+    const t = setup(sorted);
+    pick(t, 3, 0);
+    fireEvent.click(screen.getByRole("button", { name: "Convert to tags" }));
+    expect(t.input("A4")).toEqual({ tags: ["c"] });
+    expect(t.input("A2")).toEqual({ tags: ["b"] });
+    expect(t.input("A3")).toBe("a");
+  });
+
+  const filtered: Op[] = [
+    {
+      op: "set",
+      range: "A1",
+      values: [
+        ["H", "N"],
+        ["a", 1],
+        ["b", 2],
+        ["a", 3],
+        ["a", 4],
+      ],
+    },
+    { op: "filter", column: "A", equals: "a" },
+  ];
+
+  test("filtered: Delete over a span skips hidden rows", () => {
+    const t = setup(filtered);
+    expect(rows(t.grid)).toEqual([1, 2, 4, 5]);
+    pick(t, 1, 1, 2); // B2, B4, B5
+    const spy = vi.spyOn(t.wb, "apply");
+    t.key("Delete");
+    expect(spy.mock.calls[0]![0]).toEqual([
+      { op: "clear", tab: "Sheet1", range: "B2" },
+      { op: "clear", tab: "Sheet1", range: "B4:B5" },
+    ]);
+    expect(t.wb.read("B2:B5").values).toEqual([[null], [2], [null], [null]]);
+  });
+
+  test("filtered: whole-column Delete leaves hidden rows alone", () => {
+    const t = setup(filtered);
+    fireEvent.mouseDown(t.grid.querySelector('.ss-ch[data-c="1"]')!);
+    fireEvent.mouseUp(window);
+    t.key("Delete");
+    expect(t.wb.read("B1:B5").values).toEqual([[null], [null], [2], [null], [null]]);
+    // Select all, Delete: the hidden row 3 survives entirely.
+    t.key("a", { metaKey: true });
+    t.key("Delete");
+    expect(t.wb.read("A3:B3").values).toEqual([["b", 2]]);
+    expect(t.v("A2")).toBe(null);
+  });
+
+  test("filtered: copy skips hidden rows; paste writes into displayed rows only", () => {
+    const t = setup(filtered);
+    pick(t, 1, 0, 1);
+    t.key("ArrowRight", { shiftKey: true });
+    expect(clip(t.grid, "copy")).toBe("a\t1\na\t3");
+    pick(t, 1, 1, 0);
+    clip(t.grid, "paste", "7\n8\n9");
+    expect(t.wb.read("B2:B5").values).toEqual([[7], [2], [8], [9]]);
+    expect(t.addr()).toBe("B2:B5");
+  });
+
+  test("filtered: toolbar row edits act on the active cell's stored row", () => {
+    const t = setup(filtered);
+    pick(t, 3, 0, 1); // A4 and A5
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const del = screen.getByRole("menuitem", { name: "Delete row 4" });
+    const spy = vi.spyOn(t.wb, "apply");
+    fireEvent.click(del);
+    expect(spy.mock.calls[0]![0]).toEqual([{ op: "deleteRows", at: 4, count: 1 }]);
+  });
+
+  test("a filter that hides the selection collapses it to a shown cell", () => {
+    const t = setup([{ op: "set", range: "A1", values: [["H"], ["a"], ["b"]] }]);
+    t.key("ArrowDown");
+    t.key("ArrowDown"); // A3 ("b")
+    void act(() => void t.wb.apply([{ op: "filter", column: "A", equals: "a" }]));
+    expect(t.addr()).toBe("A1");
+    t.key("Delete");
+    expect(t.v("A3")).toBe("b");
+  });
+});
+
+describe("cross-tab references while editing a formula", () => {
+  const seed: Op[] = [
+    { op: "addTab", name: "My Sheet" },
+    {
+      op: "set",
+      range: "A1",
+      values: [
+        [1, 2],
+        [3, 4],
+      ],
+    },
+  ];
+  const tab = (name: string) => screen.getByRole("tab", { name });
+
+  function start() {
+    const wb = createWorkbook();
+    expect(wb.apply(seed).ok).toBe(true);
+    wb.setActiveTab(wb.state.sheets[0]!.id);
+    const view = render(<Spreadsheet workbook={wb} />);
+    const grid = screen.getByRole("grid");
+    const h = helpers(wb, grid);
+    h.key("=");
+    type(h.editor()!, "=SUM(");
+    // The tab press must not take focus from the edit.
+    expect(fireEvent.mouseDown(tab("My Sheet"))).toBe(false);
+    fireEvent.click(tab("My Sheet"));
+    return { wb, grid, view, ...h };
+  }
+
+  test("clicking a tab switches the view and keeps the edit in the formula bar", () => {
+    const t = start();
+    expect(t.wb.activeSheet.name).toBe("My Sheet");
+    expect(t.editor()).toBeNull();
+    expect(t.bar().value).toBe("=SUM(");
+    fireEvent.mouseDown(t.cell(0, 0));
+    fireEvent.mouseOver(t.cell(1, 1));
+    fireEvent.mouseUp(window);
+    expect(t.bar().value).toBe("=SUM('My Sheet'!A1:B2");
+    expect(t.grid.querySelectorAll(".ss-refbox").length).toBe(1);
+    type(t.bar(), "=SUM('My Sheet'!A1:B2)");
+    fireEvent.keyDown(t.bar(), { key: "Enter" });
+    expect(t.wb.activeSheet.name).toBe("Sheet1");
+    expect(t.input("A1")).toBe("=SUM('My Sheet'!A1:B2)");
+    expect(t.v("A1")).toBe(10);
+    expect(t.addr()).toBe("A2");
+    expect(t.wb.read("'My Sheet'!A1").values[0]![0]).toBe(1);
+  });
+
+  test("Escape cancels and returns to the original tab", () => {
+    const t = start();
+    fireEvent.mouseDown(t.cell(1, 0));
+    expect(t.bar().value).toBe("=SUM('My Sheet'!A2");
+    fireEvent.keyDown(t.bar(), { key: "Escape" });
+    expect(t.wb.activeSheet.name).toBe("Sheet1");
+    expect(t.v("A1")).toBe(null);
+    expect(t.editor()).toBeNull();
+  });
+
+  test("a plain-text edit commits when switching tabs", () => {
+    const wb = createWorkbook();
+    wb.apply([{ op: "addTab", name: "B" }]);
+    wb.setActiveTab(wb.state.sheets[0]!.id);
+    render(<Spreadsheet workbook={wb} />);
+    const h = helpers(wb, screen.getByRole("grid"));
+    h.key("x");
+    fireEvent.click(tab("B"));
+    expect(wb.activeSheet.name).toBe("B");
+    expect(wb.read("Sheet1!A1").values[0]![0]).toBe("x");
+  });
 });
 
 describe("readOnly", () => {
@@ -480,9 +734,15 @@ describe("readOnly", () => {
     expect(grid.querySelector(".ss-resize")).toBeNull();
     expect(clip(grid, "cut")).toBe("1");
     expect(v("A1")).toBe(1);
+    // Undo and redo are blocked from the keyboard and the toolbar.
+    void act(() => void ref.current!.apply({ op: "set", range: "A1", values: [[3]] }));
+    key("z", { ctrlKey: true });
+    expect(v("A1")).toBe(3);
+    expect((screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement).disabled).toBe(true);
     // The agent surface still works.
     expect(ref.current!.apply({ op: "set", range: "A1", values: [[2]] }).ok).toBe(true);
     expect(v("A1")).toBe(2);
+    expect(ref.current!.undo()).toBe(true);
   });
 });
 

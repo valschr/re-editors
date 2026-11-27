@@ -219,6 +219,24 @@ describe("snapshot", () => {
     expect(state.activeSheetId).toBe("s1");
     expect(toSnapshot(state).sheets[0]!.cells).toEqual({ B2: 5, Z2000: "x" });
   });
+  test("tags on load: names with commas are split, case-insensitive duplicates dropped", () => {
+    const state = fromSnapshot({
+      version: 1,
+      sheets: [
+        {
+          name: "A",
+          cells: {
+            A1: { tags: ["has,comma", "Has", " x ", "X", ""] },
+            A2: { input: { tags: ["a", "A"] }, style: { bold: true } },
+          },
+        },
+      ],
+    });
+    expect(toSnapshot(state).sheets[0]!.cells).toEqual({
+      A1: { tags: ["has", "comma", "x"] },
+      A2: { input: { tags: ["a"] }, style: { bold: true } },
+    });
+  });
   test("new tabs get unused ids", () => {
     const wb = createWorkbook({ version: 1, sheets: [{ id: "s7", name: "A" }] });
     ok(wb, [{ op: "addTab", name: "B" }]);
