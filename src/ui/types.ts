@@ -68,7 +68,12 @@ export interface FilterMenuProps extends ChromeProps {
   onClose(): void;
 }
 
-/** Imperative handle exposed through the Spreadsheet `ref` (agent surface). */
+/**
+ * Imperative handle exposed through the Spreadsheet `ref` (agent surface).
+ * It is the host's and agent's channel, so it is NOT limited by `readOnly`:
+ * `apply`, `undo` and `redo` here change the workbook even when the component
+ * is read-only (`readOnly` only blocks people using the UI).
+ */
 export interface SpreadsheetHandle {
   readonly workbook: Workbook;
   apply(ops: Op[] | Op): ApplyResult;
@@ -88,6 +93,12 @@ export interface SpreadsheetProps {
   initialSnapshot?: WorkbookSnapshot;
   /** Called after every change (apply, undo, redo) with a fresh snapshot and the ops applied (if any). */
   onChange?: (snapshot: WorkbookSnapshot, ops: Op[]) => void;
+  /**
+   * Blocks editing by people (typing, paste, clear, resize, toolbar and menu
+   * actions, undo/redo keys). It does not restrict the `ref` handle
+   * (SpreadsheetHandle) or the workbook itself: agents and host code can still
+   * apply ops, undo and redo.
+   */
   readOnly?: boolean;
   /** Pixel height (number) or any CSS length. Default 480. */
   height?: number | string;

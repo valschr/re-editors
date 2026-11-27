@@ -13,6 +13,7 @@ import {
   type Sheet,
   type WorkbookState,
 } from "../core/model.ts";
+import { unknownTabMessage } from "../core/suggest.ts";
 import type { Node } from "./parser.ts";
 
 /** A resolved reference; bounds 0-based inclusive. */
@@ -58,7 +59,7 @@ export function evaluate(n: Node, cx: Cx): V {
       const sh = n.sheet === undefined ? cx.host : sheetByName(cx.state, n.sheet);
       return sh
         ? { sh, r1: n.r1, c1: n.c1, r2: n.r2, c2: n.c2 }
-        : err("#REF!", `unknown tab "${n.sheet}"`);
+        : err("#REF!", unknownTabMessage(cx.state, n.sheet!));
     }
     case "u": {
       const v = scalar(n.a, cx);

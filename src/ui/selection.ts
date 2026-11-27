@@ -88,6 +88,56 @@ export function displayBounds(s: Selection, v: View): Bounds | null {
   return { ...b, r1: Math.min(a, f), r2: Math.max(a, f) };
 }
 
+/**
+ * The row itself when displayed, else the nearest displayed stored row below it,
+ * else above it (-1 when nothing is displayed).
+ */
+export function nearestShown(v: View, row: number): number {
+  if (!v.order) return Math.min(row, v.rows - 1);
+  let below = -1;
+  let above = -1;
+  for (const r of v.order) {
+    if (r === row) return r;
+    if (r > row) {
+      if (below < 0 || r < below) below = r;
+    } else if (r > above) above = r;
+  }
+  return below >= 0 ? below : above;
+}
+
+/** Min and max display positions of the displayed stored rows in r1..r2 (null if none). */
+export function displaySpan(v: View, r1: number, r2: number): [number, number] | null {
+  r2 = Math.min(r2, v.rows - 1);
+  if (!v.order) return r1 <= r2 ? [r1, r2] : null;
+  let a = -1;
+  let b = -1;
+  v.order.forEach((r, d) => {
+    if (r >= r1 && r <= r2) {
+      if (a < 0) a = d;
+      b = d;
+    }
+  });
+  return a < 0 ? null : [a, b];
+}
+
+/**
+ * Address box text. In a filtered or sorted view a selection that is not one
+ * contiguous stored run shows the active cell and its size, e.g. "A4 (4R × 2C)".
+ */
+export function addrText(s: Selection, v: View): string {
+  const m = s.mode;
+  if (!v.order || m === "cols" || m === "all") return selRange(s, v);
+  const b = selBounds(s, v);
+  const rows = selRows(s, v);
+  const rs = runs(rows, b.c1, b.c2);
+  if (!rs.length) return selRange(s, v);
+  if (rs.length === 1) {
+    const r = rs[0]!;
+    return m === "rows" ? `${r.r1 + 1}:${r.r2 + 1}` : boundsText(r);
+  }
+  return `${formatCellAddress(s.anchor)} (${rows.length}R × ${b.c2 - b.c1 + 1}C)`;
+}
+
 /** Stored rows shown in the selection, in display order (filtered/sorted views only). */
 export function selRows(s: Selection, v: View): number[] {
   const b = displayBounds(s, v);

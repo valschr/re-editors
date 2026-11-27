@@ -54,6 +54,10 @@ Props: `workbook` or `initialSnapshot`, `onChange(snapshot, ops)`, `readOnly`,
 `apply`, `snapshot`, `read`, `undo`, `redo`, `select(range)`, `focus()` and
 `workbook`.
 
+`readOnly` blocks people, not the host: the `ref` handle (and the handle that
+`Resheet.mount()` returns) still applies operations, so an agent can drive a
+sheet the user can only view. Gate `apply` in your own code if it must not.
+
 ### React
 
 `resheet/react` is a React 18+ component that bundles Preact internally, so a
@@ -213,6 +217,9 @@ wb.sheet("Q2").range("A1:B4").getValues();
 - `read` returns `{ tab, range, values, inputs, styles, errors }`; it stops at
   200 rows by default and then sets `truncated`, `totalRows` and a `note`.
 - Error values are `{ error: "#DIV/0!" | "#VALUE!" | "#REF!" | "#NAME?" | "#N/A" | "#NUM!" | "#CYCLE!", message? }`.
+- Formula messages name the fix too: `unknown tab "Sheet2". Tabs: Budget, Tasks.`,
+  `unknown function SUMM. Did you mean SUM?`, `sheet names with spaces must be
+  quoted: 'Project Tracker'!D7`.
 
 ## Agent guide
 
@@ -223,23 +230,43 @@ operations. Paste it into the prompt of an agent that edits a sheet:
 
 ```text
 Send a JSON array of ops, applied in order as one atomic batch.
-Ranges: "B2", "A:C", "Budget!A1", "'My Sheet'!A1". Ops take "tab" (default: active tab).
-Values: text, number, bool, null (clears), {"tags":["a","b"]}; "12" is text, "=..." a formula, leading ' forces text.
-Excel formulas: SUM AVERAGE MIN MAX COUNT COUNTA ROUND ROUNDUP ROUNDDOWN ABS INT MOD POWER SQRT IF IFS AND OR NOT IFERROR SUMIF COUNTIF AVERAGEIF VLOOKUP INDEX MATCH CONCAT LEFT RIGHT MID LEN TRIM UPPER LOWER TEXTJOIN SUBSTITUTE TODAY NOW DATE YEAR MONTH DAY HASTAG(cell,tag) COUNTTAG(range,tag)
-Row 1 is the header; filter/sort are view-only.
-Ops (?=optional):
+Pass "tab" on each op; the default is the active tab, and addTab makes the new tab active.
+Ranges: B2, A:C, Budget!A1, 'My Sheet'!A1; quote names with spaces, in formulas too.
+Values: text, number, bool, null (clears), {"tags":["a","b"]} (no commas); "12" is text, "=..." a formula.
+Dates: =DATE(y,m,d), shown as a serial number; date text stays text.
+Excel formulas plus HASTAG(cell,tag) COUNTTAG(range,tag).
+Row 1 is the header; view-only filter/sort move all rows below it, totals too: keep totals above or on another tab.
 set range values(2D) | clear range | format range bold? italic? strike?
 insertRows/deleteRows at(row) count? | insertCols/deleteCols at(letter) count?
-setColWidth col width | addTab name index? | renameTab tab name | deleteTab tab | moveTab tab index
-filter column +one of equals|contains|gt|lt|hasTag|in | clearFilter column?
+setColWidth col(letter) width | addTab name index?(0=first) | renameTab tab name | deleteTab tab | moveTab tab index
+filter column +one of equals|contains|gt|lt|hasTag|in(array) | clearFilter column?
 sort column dir(asc|desc); "column":null removes it
 setTagColor tag color(gray|red|orange|yellow|green|teal|blue|purple)
-Returns {ok:true,changed,formulaErrors} or {ok:false,errors}.
+Returns {ok:true,changed,formulaErrors} or {ok:false,errors}. Reads give values; filter/sort are in the snapshot.
 Example:
-[{"op":"addTab","name":"Budget"},{"op":"set","range":"A1","values":[["Rent",1200,"=B1*12"]]}]
+[{"op":"set","tab":"Budget","range":"A1","values":[["Rent",900,"=B1*12"]]}]
 ```
 
 <!-- AGENT_GUIDE:END -->
+
+### Notes for agents
+
+- `addTab` makes the new tab active, and ops without `tab` target the active
+  tab. Pass `tab` (or a `Tab!A1` range) on every op.
+- Tab names with spaces must be quoted in formulas: `='Project Tracker'!D7`.
+- Dates are serial numbers made with `=DATE(2026,12,20)` and display as numbers;
+  the text `"2026-12-20"` stays text.
+- Row 1 is the header. Filters and sorts cover every row below it, including a
+  totals row, so put totals above the data or on another tab.
+- `index` is 0-based, `in` takes an array, `setColWidth.col` is a letter, and
+  tag names cannot contain commas.
+- `read` returns values; filter and sort state is in `snapshot()`.
+- Functions (the guide leaves the list out to stay under 400 tokens; an
+  unknown name's error suggests the closest): SUM AVERAGE MIN MAX COUNT COUNTA
+  ROUND ROUNDUP ROUNDDOWN ABS INT MOD POWER SQRT IF IFS AND OR NOT IFERROR SUMIF
+  COUNTIF AVERAGEIF VLOOKUP INDEX MATCH CONCAT LEFT RIGHT MID LEN TRIM UPPER
+  LOWER TEXTJOIN SUBSTITUTE TODAY NOW DATE YEAR MONTH DAY HASTAG COUNTTAG. Add
+  this line to the prompt if your token budget allows.
 
 ## Theming
 
@@ -259,16 +286,16 @@ Measured with `vp run size` (gzip level 9) on Nov 27, 2026.
 
 | File                  | Contents                                          |    Raw |    Gzip |
 | --------------------- | ------------------------------------------------- | -----: | ------: |
-| `dist/resheet.umd.js` | core + UI + Preact + CSS, minified                | 130 kB | 45.5 kB |
-| `dist/index.js`       | `resheet`: core + UI, not minified, no Preact     | 183 kB | 54.8 kB |
-| `dist/core.js`        | `resheet/core`, not minified                      | 103 kB | 32.6 kB |
-| `dist/react.js`       | `resheet/react`: core + UI + Preact, not minified | 201 kB | 60.8 kB |
+| `dist/resheet.umd.js` | core + UI + Preact + CSS, minified                | 132 kB | 46.3 kB |
+| `dist/index.js`       | `resheet`: core + UI, not minified, no Preact     | 188 kB | 56.5 kB |
+| `dist/core.js`        | `resheet/core`, not minified                      | 105 kB | 33.0 kB |
+| `dist/react.js`       | `resheet/react`: core + UI + Preact, not minified | 206 kB | 62.4 kB |
 | `dist/styles.css`     | `resheet/styles.css`                              |  15 kB |  3.2 kB |
 
 The plan's goal was under 40 kB gzipped for core plus UI, with the UI framework
 external. Measured that way (minified, Preact external), core plus UI is
-**37.5 kB** of JavaScript, plus 3.2 kB of CSS. The self-contained UMD file adds
-Preact (about 4.5 kB) and comes to 45.5 kB. CI fails when the UMD file grows past
+**38.3 kB** of JavaScript, plus 3.2 kB of CSS. The self-contained UMD file adds
+Preact (about 4.5 kB) and comes to 46.3 kB. CI fails when the UMD file grows past
 47 kB (`scripts/size.ts`). The ESM files are left unminified for app bundlers,
 which minify them.
 

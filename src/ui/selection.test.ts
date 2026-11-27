@@ -1,14 +1,17 @@
 import { describe, expect, test } from "vite-plus/test";
 import { createWorkbook } from "../core/index.ts";
 import {
+  addrText,
   canPointRef,
   colAt,
   columnHasTags,
   columnTags,
   completeTag,
   displayBounds,
+  displaySpan,
   keyAction,
   moveSel,
+  nearestShown,
   runs,
   selBounds,
   selRange,
@@ -206,5 +209,34 @@ describe("display-row selections", () => {
       { r1: 2, r2: 3, c1: 0, c2: 1 },
       { r1: 5, r2: 5, c1: 0, c2: 1 },
     ]);
+  });
+});
+
+describe("hidden rows in filtered and sorted views", () => {
+  const sorted: View = { rows: 100, cols: 26, order: [0, 3, 4, 2, 7, 6] };
+  test("nearestShown: the row, else the next displayed below, else above", () => {
+    expect(nearestShown(filtered, 3)).toBe(3);
+    expect(nearestShown(filtered, 4)).toBe(7);
+    expect(nearestShown(filtered, 50)).toBe(9);
+    expect(nearestShown(sorted, 5)).toBe(6);
+    expect(nearestShown(plain, 500)).toBe(99);
+  });
+  test("displaySpan: min..max display positions of the displayed rows in a range", () => {
+    expect(displaySpan(sorted, 2, 3)).toEqual([1, 3]);
+    expect(displaySpan(filtered, 1, 2)).toBeNull();
+    expect(displaySpan(filtered, 2, 8)).toEqual([1, 2]);
+    expect(displaySpan(plain, 5, 1e6)).toEqual([5, 99]);
+  });
+  test("addrText: one stored run as a range, else active cell and size", () => {
+    const s = (r1: number, r2: number, c2 = 1) => ({
+      anchor: { row: r1, col: 0 },
+      focus: { row: r2, col: c2 },
+    });
+    expect(addrText(s(3, 6), sorted)).toBe("A4 (5R × 2C)");
+    expect(addrText(s(3, 7), sorted)).toBe("A4 (4R × 2C)");
+    expect(addrText(s(3, 2), sorted)).toBe("A3:B5");
+    expect(addrText(s(3, 3, 0), sorted)).toBe("A4");
+    expect(addrText({ ...s(3, 4), mode: "rows" }, sorted)).toBe("4:5");
+    expect(addrText(s(3, 6), plain)).toBe("A4:B7");
   });
 });

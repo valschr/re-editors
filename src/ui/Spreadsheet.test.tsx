@@ -562,7 +562,7 @@ describe("filtered and sorted views act on displayed rows only", () => {
     clip(t.grid, "paste", "x\ny\nz");
     // Display order 4, 2, 3 receives x, y, z.
     expect(t.wb.read("B2:B4").values).toEqual([["y"], ["z"], ["x"]]);
-    expect(t.addr()).toBe("B3:B4");
+    expect(t.addr()).toBe("B2:B4");
   });
 
   test("sorted: Convert to tags touches only the displayed rows", () => {
@@ -623,7 +623,7 @@ describe("filtered and sorted views act on displayed rows only", () => {
     pick(t, 1, 1, 0);
     clip(t.grid, "paste", "7\n8\n9");
     expect(t.wb.read("B2:B5").values).toEqual([[7], [2], [8], [9]]);
-    expect(t.addr()).toBe("B2:B5");
+    expect(t.addr()).toBe("B2 (3R × 1C)");
   });
 
   test("filtered: toolbar row edits act on the active cell's stored row", () => {
@@ -644,6 +644,203 @@ describe("filtered and sorted views act on displayed rows only", () => {
     expect(t.addr()).toBe("A1");
     t.key("Delete");
     expect(t.v("A3")).toBe("b");
+  });
+});
+
+describe("filtered and sorted views: navigation, paste, references, address box", () => {
+  // Filter A = "a": displayed rows 1, 2, 4, 5 (row 3 hidden; empty rows 6+ hidden).
+  const filtered: Op[] = [
+    {
+      op: "set",
+      range: "A1",
+      values: [
+        ["H", "N"],
+        ["a", 1],
+        ["b", 2],
+        ["a", 3],
+        ["a", 4],
+      ],
+    },
+    { op: "filter", column: "A", equals: "a" },
+  ];
+  const box = () => screen.getByLabelText("Cell address") as HTMLInputElement;
+  const go = (text: string) => {
+    fireEvent.focus(box());
+    type(box(), text);
+    fireEvent.keyDown(box(), { key: "Enter" });
+  };
+
+  test("selecting a hidden cell snaps to the next displayed row (else above)", () => {
+    const t = setup(filtered);
+    go("J3");
+    expect(t.addr()).toBe("J4");
+    t.key("x");
+    expect(t.editor()).not.toBeNull();
+    type(t.editor()!, "xy");
+    fireEvent.keyDown(t.editor()!, { key: "Enter" });
+    expect(t.v("J4")).toBe("xy");
+    expect(t.v("J3")).toBe(null);
+    expect(t.addr()).toBe("J5");
+    void act(() => t.ref.current!.select("B3"));
+    expect(t.addr()).toBe("B4");
+    void act(() => t.ref.current!.select("C9")); // nothing displayed below: row 5
+    expect(t.addr()).toBe("C5");
+    t.key("F2");
+    expect(t.editor()).not.toBeNull();
+  });
+
+  test("paste past the displayed rows continues after the last displayed stored row", () => {
+    const t = setup([...filtered, { op: "set", range: "A7", values: [["b"]] }]);
+    void act(() => t.ref.current!.select("B4"));
+    clip(t.grid, "paste", "1\n2\n3\n4\n5");
+    // B4, B5 are displayed; then rows 6, (7 holds hidden data: skipped), 8, 9.
+    expect(t.wb.read("B3:B9").values).toEqual([[2], [1], [2], [3], [null], [4], [5]]);
+    expect(t.v("A7")).toBe("b");
+    expect(t.addr()).toBe("B4:B5");
+  });
+
+  test("committing an edit the filter hides moves to the next displayed row", () => {
+    // Sort A asc + filter H = "y": display order 4, 5, 3, 8, 7.
+    const t = setup([
+      {
+        op: "set",
+        range: "A1",
+        values: [["k"], [9], [3], [1], [2], [8], [5], [4]],
+      },
+      { op: "set", range: "H1", values: [["h"], ["n"], ["y"], ["y"], ["y"], ["n"], ["y"], ["y"]] },
+      { op: "sort", column: "A", dir: "asc" },
+      { op: "filter", column: "H", equals: "y" },
+    ]);
+    const order = () => [...t.grid.querySelectorAll(".ss-rh")].map((e) => Number(e.textContent));
+    expect(order()).toEqual([1, 4, 5, 3, 8, 7]);
+    void act(() => t.ref.current!.select("H3"));
+    t.key("n");
+    fireEvent.keyDown(t.editor()!, { key: "Enter" });
+    expect(t.v("H3")).toBe("n");
+    expect(t.addr()).toBe("H8");
+    // Shift+Enter goes the other way: editing H8 so it hides lands on H5.
+    t.key("n");
+    fireEvent.keyDown(t.editor()!, { key: "Enter", shiftKey: true });
+    expect(t.addr()).toBe("H5");
+  });
+
+  test("reference highlights cover the displayed rows of the range in sorted and filtered views", () => {
+    const sorted: Op[] = [
+      {
+        op: "set",
+        range: "A1",
+        values: [
+          ["H", "N"],
+          ["b", 2],
+          ["a", 3],
+          ["c", 4],
+        ],
+      },
+      { op: "sort", column: "A", dir: "desc" }, // display 1, 4, 2, 3
+    ];
+    const t = setup(sorted);
+    void act(() => t.ref.current!.select("C1"));
+    t.key("=");
+    type(t.editor()!, "=SUM(B3:B4)");
+    const ref = () => t.grid.querySelector(".ss-refbox") as HTMLElement | null;
+    expect([ref()!.style.top, ref()!.style.height]).toEqual(["28px", "84px"]);
+    cleanup();
+    const f = setup(filtered);
+    void act(() => f.ref.current!.select("C1"));
+    f.key("=");
+    type(f.editor()!, "=SUM(B3:B4)"); // row 3 hidden: only row 4 (display 2)
+    const r2 = f.grid.querySelector(".ss-refbox") as HTMLElement;
+    expect([r2.style.top, r2.style.height]).toEqual(["56px", "28px"]);
+    type(f.editor()!, "=SUM(B3)");
+    expect(f.grid.querySelector(".ss-refbox")).toBeNull();
+  });
+
+  test("the address box shows a contiguous run or the active cell and size", () => {
+    const t = setup(filtered);
+    void act(() => t.ref.current!.select("B2"));
+    t.key("ArrowDown", { shiftKey: true });
+    t.key("ArrowDown", { shiftKey: true });
+    t.key("ArrowRight", { shiftKey: true });
+    expect(t.addr()).toBe("B2 (3R × 2C)");
+    t.key("ArrowUp", { shiftKey: true });
+    t.key("ArrowUp", { shiftKey: true });
+    t.key("ArrowDown"); // B4
+    t.key("ArrowDown", { shiftKey: true });
+    expect(t.addr()).toBe("B4:B5");
+    go("A2:A5");
+    expect(t.addr()).toBe("A2 (3R × 1C)");
+    go("D4");
+    expect(t.addr()).toBe("D4");
+  });
+});
+
+describe("headers while editing a formula", () => {
+  const head = (grid: HTMLElement, col: number) =>
+    grid.querySelector(`.ss-ch[data-c="${col}"]`) as HTMLElement;
+  const gut = (grid: HTMLElement, row: number) =>
+    grid.querySelector(`.ss-rh[data-r="${row}"]`) as HTMLElement;
+
+  test("column and row headers insert D:D / 3:3 references; dragging extends them", () => {
+    const t = setup();
+    void act(() => t.ref.current!.select("I3"));
+    t.key("=");
+    type(t.editor()!, "=SUM(");
+    fireEvent.mouseDown(head(t.grid, 3));
+    expect(t.editor()!.value).toBe("=SUM(D:D");
+    fireEvent.mouseOver(head(t.grid, 5));
+    fireEvent.mouseUp(window);
+    expect(t.editor()!.value).toBe("=SUM(D:F");
+    type(t.editor()!, "=SUM(D:F,");
+    fireEvent.mouseDown(gut(t.grid, 2));
+    fireEvent.mouseOver(gut(t.grid, 4));
+    fireEvent.mouseUp(window);
+    expect(t.editor()!.value).toBe("=SUM(D:F,3:5");
+    type(t.editor()!, "=SUM(D:F,3:5)");
+    fireEvent.keyDown(t.editor()!, { key: "Enter" });
+    expect(t.input("I3")).toBe("=SUM(D:F,3:5)");
+  });
+
+  test("on another tab the reference is qualified; plain edits still commit", () => {
+    const wb = createWorkbook();
+    wb.apply([{ op: "addTab", name: "Budget" }]);
+    wb.setActiveTab(wb.state.sheets[0]!.id);
+    render(<Spreadsheet workbook={wb} />);
+    const grid = screen.getByRole("grid");
+    const h = helpers(wb, grid);
+    h.key("=");
+    type(h.editor()!, "=SUM(");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Budget" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Budget" }));
+    fireEvent.mouseDown(head(grid, 3));
+    fireEvent.mouseUp(window);
+    expect(h.bar().value).toBe("=SUM(Budget!D:D");
+    fireEvent.keyDown(h.bar(), { key: "Escape" });
+    expect(wb.activeSheet.name).toBe("Sheet1");
+    // Not at a reference position: the header commits and selects as before.
+    h.key("x");
+    fireEvent.mouseDown(head(grid, 2));
+    fireEvent.mouseUp(window);
+    expect(h.v("A1")).toBe("x");
+    expect(h.addr()).toBe("C:C");
+  });
+});
+
+describe("scroll position per tab", () => {
+  test("each tab keeps its own scroll; a new tab starts at the top left", () => {
+    const t = setup([{ op: "addTab", name: "B" }]);
+    const tab = (name: string) => screen.getByRole("tab", { name });
+    fireEvent.click(tab("Sheet1"));
+    t.grid.scrollTop = 560;
+    t.grid.scrollLeft = 300;
+    fireEvent.scroll(t.grid);
+    fireEvent.click(tab("B"));
+    expect([t.grid.scrollTop, t.grid.scrollLeft]).toEqual([0, 0]);
+    t.grid.scrollTop = 112;
+    fireEvent.scroll(t.grid);
+    fireEvent.click(tab("Sheet1"));
+    expect([t.grid.scrollTop, t.grid.scrollLeft]).toEqual([560, 300]);
+    fireEvent.click(tab("B"));
+    expect(t.grid.scrollTop).toBe(112);
   });
 });
 

@@ -29,7 +29,7 @@ export function FormulaBar({ c }: { c: Ctl }) {
         aria-label="Cell address"
         spellcheck={false}
         autocomplete="off"
-        value={draft ?? c.selectedRange()}
+        value={draft ?? c.addrText()}
         onFocus={(ev) => ev.currentTarget.select()}
         onInput={(ev) => setDraft(ev.currentTarget.value)}
         onKeyDown={(ev) => {

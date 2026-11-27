@@ -25,6 +25,18 @@ Agents working on the code must follow these.
 - A formula whose result is blank displays and reads as `0`, as in Excel.
 - Parse failures: unknown function or name gives `#NAME?`, syntax errors give
   `#VALUE!`; both carry a `message` in the `ErrorValue`.
+- Formula error messages follow the op error convention: say what was wrong and
+  what is valid, in one short line for a model to act on.
+  - Unknown tab: `unknown tab "X". Tabs: A, B.` plus `Did you mean "A"?` when
+    close (same text as the op error, `unknownTabMessage` in `core/suggest.ts`).
+  - Unknown function: `Did you mean SUM?` when one is within the edit-distance
+    threshold, else `(not supported)` plus the supported names with the same
+    first letter. The full list of 44 is not repeated in every message.
+  - An unquoted multi-word tab name (`=Project Tracker!D7`) gives
+    `sheet names with spaces must be quoted: 'Project Tracker'!D7` instead of a
+    bare syntax error.
+  - `core/suggest.ts` holds the edit-distance helpers and imports nothing but
+    types, so core and formula share it without an import cycle.
 
 ## Formula engine
 
@@ -83,6 +95,9 @@ Agents working on the code must follow these.
   text. `gt`/`lt`: numbers only. `hasTag`: tag cells only. `in`: equals any.
 - Inserting/deleting columns shifts filter and sort columns; deleting the column
   removes its filter/sort.
+- In a filtered or sorted view, the UI selection acts on displayed rows: a
+  selected block means the rows the user sees, not the hidden rows between
+  them in storage order.
 
 ## Snapshot
 
@@ -143,3 +158,6 @@ load). Filters use the op shape (`column` letter plus one criterion).
   Preact component into a div, so React apps install only `resheet` (peer
   `react`). Re-exports the core API, so React users import everything from it.
 - UMD: global `Resheet`, Preact bundled, CSS injected, `Resheet.mount(el, props)`.
+- `readOnly` blocks user edits only. The `ref` handle and the handle returned by
+  `Resheet.mount()` bypass it: the host or its agent is trusted, and a read-only
+  sheet that an agent fills is a main use case.

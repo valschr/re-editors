@@ -424,9 +424,25 @@ describe("operators and semantics", () => {
   ])("%s", (f, e) => check([f, e]));
 
   test("error messages for agents", () => {
-    expect(calc("=FOO(1)")).toEqual({ error: "#NAME?", message: "unknown function FOO" });
-    const syntax = calc("=1+");
-    expect(isError(syntax) && syntax.message).toMatch(/syntax error/);
-    expect(calc("=Nope!A1")).toMatchObject({ error: "#REF!", message: 'unknown tab "Nope"' });
+    const msg = (f: string) => {
+      const v = calc(f);
+      return isError(v) ? `${v.error} ${v.message}` : v;
+    };
+    expect(msg("=FOO(1)")).toBe("#NAME? unknown function FOO (not supported)");
+    expect(msg("=1+")).toMatch(/syntax error/);
+    // Unknown tabs list the tabs, and suggest a close one.
+    expect(msg("=Nope!A1")).toBe('#REF! unknown tab "Nope". Tabs: Sheet1, My Sheet.');
+    expect(msg("=Sheet2!A1")).toBe(
+      '#REF! unknown tab "Sheet2". Tabs: Sheet1, My Sheet. Did you mean "Sheet1"?',
+    );
+    expect(msg("=SUM('My Shet'!A1)")).toMatch(/Did you mean "My Sheet"\?$/);
+    // Unquoted tab names with spaces get the quoted form back.
+    expect(msg("=My Sheet!A1*2")).toBe(
+      "#VALUE! sheet names with spaces must be quoted: 'My Sheet'!A1",
+    );
+    expect(msg("=SUM(My Sheet!A1:A3)")).toBe(
+      "#VALUE! sheet names with spaces must be quoted: 'My Sheet'!A1:A3",
+    );
+    expect(msg("='My Sheet'!A1*2")).toBe(200);
   });
 });

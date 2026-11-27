@@ -17,6 +17,7 @@ import {
 } from "./address.ts";
 import { type Tx, setProp, shiftTracked, writeCell } from "./history.ts";
 import { splitTags } from "./input.ts";
+import { didYouMean, unknownTabMessage } from "./suggest.ts";
 import {
   type Cell,
   type CellInput,
@@ -99,42 +100,7 @@ const show = (v: unknown): string => {
   return s.length > 60 ? `${s.slice(0, 57)}...` : s;
 };
 
-function distance(a: string, b: string): number {
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i];
-    for (let j = 1; j <= b.length; j++)
-      cur[j] = Math.min(
-        prev[j]! + 1,
-        cur[j - 1]! + 1,
-        prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-    prev = cur;
-  }
-  return prev[b.length]!;
-}
-
-/** ` Did you mean "x"?` for a close candidate, else "". */
-export function didYouMean(input: string, candidates: readonly string[]): string {
-  const lower = input.toLowerCase();
-  let best: string | undefined;
-  let bestD = Math.max(1, Math.min(3, Math.floor(input.length / 3)));
-  for (const c of candidates) {
-    const d = distance(lower, c.toLowerCase());
-    if (d <= bestD && d < (best === undefined ? Infinity : distance(lower, best.toLowerCase()))) {
-      best = c;
-      bestD = d;
-    }
-  }
-  return best === undefined ? "" : ` Did you mean "${best}"?`;
-}
-
 const tabList = (state: WorkbookState) => state.sheets.map((s) => s.name);
-
-export function unknownTabMessage(state: WorkbookState, name: string): string {
-  const names = tabList(state);
-  return `unknown tab "${name}". Tabs: ${names.join(", ")}.${didYouMean(name, names)}`;
-}
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);

@@ -25,6 +25,7 @@ import { FilterMenu } from "./FilterMenu.tsx";
 import { FormulaBar } from "./FormulaBar.tsx";
 import { Grid } from "./Grid.tsx";
 import {
+  addrText,
   boundsText,
   canPointRef,
   columnHasTags,
@@ -33,6 +34,8 @@ import {
   displayBounds,
   keyAction,
   moveSel,
+  nearestShown,
+  rowsShown,
   runs,
   selBounds,
   selRange,
@@ -118,6 +121,8 @@ export class Ctl implements UiController {
   page = 10;
   drag: "cells" | "ref" | "cols" | "rows" | null = null;
   private dragFrom: CellAddr = { row: 0, col: 0 };
+  /** What a reference drag points at: cells, whole columns or whole rows. */
+  private refMode: "cells" | "cols" | "rows" = "cells";
   private pending: string | null = null;
   readonly idp = `ss${++uid}`;
   props: SpreadsheetProps = {};
@@ -154,6 +159,11 @@ export class Ctl implements UiController {
 
   selectedRange(): string {
     return selRange(this.syncSel(), this.view());
+  }
+
+  /** Address box text (see addrText). */
+  addrText(): string {
+    return addrText(this.syncSel(), this.view());
   }
 
   /** Ops of kind `op` over the displayed cells of the selection (one per run of stored rows). */
@@ -194,8 +204,10 @@ export class Ctl implements UiController {
 
   /** Back to the edited cell's tab after a cross-tab formula edit. */
   private back(e: Edit): void {
-    if (e.sheetId !== this.wb.activeSheet.id && this.wb.getSheet(e.sheetId))
+    if (e.sheetId !== this.wb.activeSheet.id && this.wb.getSheet(e.sheetId)) {
       this.wb.setActiveTab(e.sheetId);
+      this.scrollPending = true;
+    }
   }
 
   apply(ops: Op[]): ApplyResult {
@@ -268,7 +280,14 @@ export class Ctl implements UiController {
       col: Math.min(a.col, s.colCount - 1),
     });
     const mode = r.wholeCols ? "cols" : r.wholeRows ? "rows" : undefined;
-    const sel: Sel = { anchor: cl(r.start), focus: cl(r.end) };
+    // A hidden row snaps to the nearest displayed row (below, else above).
+    const v = this.view();
+    const sn = (a: CellAddr) => {
+      const p = cl(a);
+      const row = nearestShown(v, p.row);
+      return row < 0 ? p : { row, col: p.col };
+    };
+    const sel: Sel = { anchor: sn(r.start), focus: sn(r.end) };
     this.setSel(mode ? { ...sel, mode } : sel, true);
     return true;
   }
@@ -276,9 +295,10 @@ export class Ctl implements UiController {
   // ---------------------------------------------------------------- editing
 
   startEdit(text?: string, src: "cell" | "bar" = "cell"): void {
-    if (this.readOnly) return;
     const s = this.wb.activeSheet;
     const { row, col } = this.syncSel().anchor;
+    // Never edit a cell that is not displayed (the editor could not render).
+    if (this.readOnly || toDisplay(this.view(), row) < 0) return;
     const input = s.rows.get(row)?.get(col)?.input;
     const asTags =
       isTags(input) || ((input === undefined || input === "") && columnHasTags(s, col));
@@ -306,11 +326,28 @@ export class Ctl implements UiController {
     this.edit = null;
     this.back(e);
     const s = this.wb.getSheet(e.sheetId);
+    const v0 = this.view();
+    const a0 = this.syncSel().anchor;
     if (s && e.text !== inputToEditText(s.rows.get(e.row)?.get(e.col)?.input ?? null)) {
       const input = parseTypedInput(e.text, { asTags: e.tags !== null });
       this.apply([{ op: "set", tab: s.name, range: formatCellAddress(e), values: [[input]] }]);
     }
-    if (dr || dc) this.setSel(moveSel(this.syncSel(), this.view(), dr, dc, false), true);
+    const v = this.view();
+    const d0 = toDisplay(v0, a0.row);
+    if (d0 >= 0 && toDisplay(v, a0.row) < 0) {
+      // The filter now hides the edited row: continue from its former display
+      // position (next displayed row in the move's direction, else the other way).
+      const step = dr < 0 ? -1 : 1;
+      const n = rowsShown(v0);
+      let row = -1;
+      for (const k of [step, -step])
+        for (let d = d0 + k; row < 0 && d >= 0 && d < n; d += k) {
+          const r = toStored(v0, d);
+          if (toDisplay(v, r) >= 0) row = r;
+        }
+      if (row >= 0) return this.setSel(moveSel(single(row, a0.col), v, 0, dc, false), true);
+    }
+    if (dr || dc) this.setSel(moveSel(this.syncSel(), v, dr, dc, false), true);
     else this.update();
   }
 
@@ -402,10 +439,13 @@ export class Ctl implements UiController {
   private pointRef(a: CellAddr, b: CellAddr): void {
     const e = this.edit!;
     const sh = this.wb.activeSheet;
+    const m = this.refMode;
     const txt = formatRange(
       {
         start: { row: Math.min(a.row, b.row), col: Math.min(a.col, b.col) },
         end: { row: Math.max(a.row, b.row), col: Math.max(a.col, b.col) },
+        wholeCols: m === "cols",
+        wholeRows: m === "rows",
       },
       sh.id === e.sheetId ? undefined : sh.name,
     );
@@ -418,19 +458,29 @@ export class Ctl implements UiController {
 
   // ---------------------------------------------------------------- mouse
 
+  /**
+   * Mouse down on a cell or header while a formula edit can take a reference
+   * there: starts pointing (cells "B2", columns "D:D", rows "3:3"). False otherwise.
+   */
+  private refDown(m: "cells" | "cols" | "rows", p: CellAddr, ev: MouseEvent): boolean {
+    const e = this.edit;
+    if (!e) return false;
+    const inp = e.src === "bar" ? this.barInput : this.cellInput;
+    if (inp?.selectionStart != null) e.caret = inp.selectionStart;
+    if (!e.point && !canPointRef(e.text, e.caret)) return false;
+    if (!ev.shiftKey || this.refMode !== m) this.dragFrom = p;
+    this.refMode = m;
+    this.drag = "ref";
+    this.pointRef(this.dragFrom, p);
+    return true;
+  }
+
   cellDown(row: number, col: number, ev: MouseEvent): void {
     if (ev.button !== 0) return;
     ev.preventDefault();
     const e = this.edit;
     if (e) {
-      const inp = e.src === "bar" ? this.barInput : this.cellInput;
-      if (inp?.selectionStart != null) e.caret = inp.selectionStart;
-      if (e.point || canPointRef(e.text, e.caret)) {
-        if (!ev.shiftKey) this.dragFrom = { row, col };
-        this.drag = "ref";
-        this.pointRef(this.dragFrom, { row, col });
-        return;
-      }
+      if (this.refDown("cells", { row, col }, ev)) return;
       const away = e.sheetId !== this.wb.activeSheet.id;
       this.commit();
       if (away) return this.focusGrid();
@@ -444,6 +494,7 @@ export class Ctl implements UiController {
   headDown(kind: "cols" | "rows", i: number, ev: MouseEvent): void {
     if (ev.button !== 0) return;
     ev.preventDefault();
+    if (this.refDown(kind, kind === "cols" ? { row: 0, col: i } : { row: i, col: 0 }, ev)) return;
     this.commit();
     const s = this.syncSel();
     const v = this.view();
@@ -463,8 +514,11 @@ export class Ctl implements UiController {
   over(row: number | null, col: number | null): void {
     const s = this.sel;
     const d = this.drag;
-    if (d === "ref" && row !== null && col !== null) this.pointRef(this.dragFrom, { row, col });
-    else if (d === "cells" && row !== null && col !== null)
+    if (d === "ref") {
+      const m = this.refMode;
+      if ((m !== "rows" && col === null) || (m !== "cols" && row === null)) return;
+      this.pointRef(this.dragFrom, { row: row ?? 0, col: col ?? 0 });
+    } else if (d === "cells" && row !== null && col !== null)
       this.setSel({ anchor: s.anchor, focus: { row, col } });
     else if (d === "cols" && col !== null)
       this.setSel({ anchor: s.anchor, focus: { row: s.anchor.row, col }, mode: "cols" });
@@ -580,12 +634,34 @@ export class Ctl implements UiController {
     const v = this.view();
     const b = displayBounds(this.syncSel(), v);
     if (!b) return;
-    const at = v.order ? (i: number) => toStored(v, b.r1 + i) : undefined;
+    // Past the last displayed row, rows continue after the last displayed stored
+    // row (skipping hidden rows that hold data), growing the sheet as needed.
+    const o = v.order;
+    let next = o ? o.reduce((m, r) => Math.max(m, r), -1) : 0;
+    const at = o
+      ? (i: number) => {
+          const d = b.r1 + i;
+          if (d < o.length) return o[d]!;
+          do next++;
+          while (s.rows.get(next)?.size);
+          return next;
+        }
+      : undefined;
     const p = pasteOps(text, this.clip, b, s.name, at);
     if (!p.rows.length || !this.apply(p.ops).ok) return;
+    // Select the pasted rows that are displayed now.
+    const v2 = this.view();
+    const ds = p.rows.map((r) => toDisplay(v2, r)).filter((d) => d >= 0);
+    if (!ds.length) return this.update();
     this.setSel({
-      anchor: { row: p.rows[0]!, col: b.c1 },
-      focus: { row: p.rows[p.rows.length - 1]!, col: b.c1 + p.cols - 1 },
+      anchor: { row: toStored(v2, ds[0]!), col: b.c1 },
+      focus: {
+        row: toStored(
+          v2,
+          ds.reduce((m, d) => Math.max(m, d)),
+        ),
+        col: b.c1 + p.cols - 1,
+      },
     });
   }
 

@@ -21,7 +21,15 @@ import {
 import { referencedRanges } from "../formula/index.ts";
 import { CellEditor } from "./CellEditor.tsx";
 import { ChevronDown } from "./icons.tsx";
-import { colAt, displayBounds, REF_COLORS, rowsShown, toDisplay, toStored } from "./selection.ts";
+import {
+  colAt,
+  displayBounds,
+  displaySpan,
+  REF_COLORS,
+  rowsShown,
+  toDisplay,
+  toStored,
+} from "./selection.ts";
 import type { Ctl } from "./Spreadsheet.tsx";
 
 /** Row-number gutter width (px). */
@@ -122,6 +130,16 @@ export function Grid({ c }: { c: Ctl }) {
   const ro = c.readOnly;
   const scroller = useRef<HTMLDivElement>(null);
   const pos = useRef({ t: 0, l: 0 });
+  // Scroll position per tab: a tab switch saves the old one and restores (or zeroes) the new one.
+  const tabPos = useRef(new Map<string, { t: number; l: number }>());
+  const tabId = useRef(sheet.id);
+  const restore = useRef(false);
+  if (tabId.current !== sheet.id) {
+    tabPos.current.set(tabId.current, pos.current);
+    pos.current = tabPos.current.get(sheet.id) ?? { t: 0, l: 0 };
+    tabId.current = sheet.id;
+    restore.current = true;
+  }
   const [vp, setVp] = useState({ w: 0, h: 0 });
   const [rz, setRz] = useState<{ col: number; w: number } | null>(null);
   const [, force] = useReducer((x: number) => x + 1, 0);
@@ -172,6 +190,13 @@ export function Grid({ c }: { c: Ctl }) {
   // Reveal the selection focus after keyboard moves and jumps.
   useLayoutEffect(() => {
     const el = scroller.current;
+    if (restore.current && el) {
+      restore.current = false;
+      const p = pos.current;
+      el.scrollTop = p.t;
+      el.scrollLeft = p.l;
+      pos.current = p;
+    }
     if (!c.scrollPending || !el) return;
     c.scrollPending = false;
     if (fd < 0) return;
@@ -298,15 +323,15 @@ export function Grid({ c }: { c: Ctl }) {
     referencedRanges(any.text).forEach((r, i) => {
       const { start, end } = r.range;
       if ((r.range.sheet ?? home).toLowerCase() !== lname) return;
-      const a = toDisplay(view, start.row);
-      const b = toDisplay(view, Math.min(end.row, view.rows - 1));
-      if (a < 0 || b < 0 || start.col >= view.cols) return;
+      // Over the displayed rows of the range (a sorted view can reverse its ends).
+      const span = displaySpan(view, start.row, end.row);
+      if (!span || start.col >= view.cols) return;
       const cc = Math.min(end.col, view.cols - 1);
       overlays.push(
         <div
           key={`r${i}`}
           class={`ss-refbox ss-ref${i % REF_COLORS}`}
-          style={rect(a, start.col, b, cc)}
+          style={rect(span[0], start.col, span[1], cc)}
         />,
       );
     });

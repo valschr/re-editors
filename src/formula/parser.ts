@@ -8,8 +8,9 @@
 
 import { MAX_COLS, MAX_ROWS } from "../core/address.ts";
 import type { ErrorCode, ErrorValue } from "../core/model.ts";
+import { closest } from "../core/suggest.ts";
 import type { Cx, V } from "./evaluator.ts";
-import { FUNCS } from "./functions.ts";
+import { FUNCS, FUNCTION_NAMES } from "./functions.ts";
 import { parseRef, type Token, tokenize } from "./tokenizer.ts";
 
 export interface FnDef {
@@ -154,7 +155,7 @@ export function parse(src: string): Node {
     depth--;
     const name = rawName.toUpperCase();
     const fn = FUNCS[name];
-    if (!fn) return errNode("#NAME?", `unknown function ${rawName}`);
+    if (!fn) return errNode("#NAME?", unknownFn(name));
     if (args.length < fn.min || args.length > fn.max) {
       const want =
         fn.min === fn.max
@@ -173,11 +174,43 @@ export function parse(src: string): Node {
     if (i < toks.length) fail(`unexpected ${show(toks[i])}`);
     return n;
   } catch (e) {
-    if (e instanceof SyntaxErr) return errNode("#VALUE!", `syntax error: ${e.message}`);
+    if (e instanceof SyntaxErr)
+      return errNode("#VALUE!", unquoted(src, toks) ?? `syntax error: ${e.message}`);
     if (e instanceof DepthErr)
       return errNode("#VALUE!", `formula is nested too deeply (max ${MAX_DEPTH} levels)`);
     throw e;
   }
+}
+
+/** `unknown function X.` with a close match, or the supported names sharing its first letter. */
+function unknownFn(name: string): string {
+  const best = closest(name, FUNCTION_NAMES);
+  if (best) return `unknown function ${name}. Did you mean ${best}?`;
+  const same = FUNCTION_NAMES.filter((f) => f[0] === name[0]).join(", ");
+  return `unknown function ${name} (not supported)${same && `. Supported ${name[0]}…: ${same}`}`;
+}
+
+/**
+ * Detects an unquoted multi-word tab name (=Project Tracker!D7): words separated
+ * only by spaces right before a "Sheet!A1" reference. Returns the hint, or undefined.
+ */
+function unquoted(src: string, toks: Token[]): string | undefined {
+  for (let j = 1; j < toks.length; j++) {
+    const t = toks[j]!;
+    const r = t.type === "ref" && !t.text.startsWith("'") ? parseRef(t.text) : null;
+    if (!r?.sheet) continue;
+    let k = j;
+    while (
+      k > 0 &&
+      /^(name|num|bool|ref)$/.test(toks[k - 1]!.type) &&
+      !toks[k - 1]!.text.includes("!")
+    )
+      k--;
+    if (k === j) continue;
+    const name = src.slice(toks[k]!.pos, t.pos) + r.sheet;
+    return `sheet names with spaces must be quoted: '${name}'!${t.text.slice(r.prefix.length)}`;
+  }
+  return undefined;
 }
 
 function refNode(text: string): Node {

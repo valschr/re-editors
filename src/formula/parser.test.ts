@@ -91,10 +91,38 @@ describe("parser", () => {
     expect(n.v.message).toMatch(msg);
   });
 
+  test.each([
+    ["=SUMM(A1)", "unknown function SUMM. Did you mean SUM?"],
+    ["=countifs(A:A,1)", "unknown function COUNTIFS. Did you mean COUNTIF?"],
+    ["=Vlookp(1,A:B,2)", "unknown function VLOOKP. Did you mean VLOOKUP?"],
+    [
+      "=CEILING(A1)",
+      "unknown function CEILING (not supported). Supported C…: CONCAT, COUNT, COUNTA, COUNTIF, COUNTTAG",
+    ],
+    ["=FILTER(A:A)", "unknown function FILTER (not supported)"],
+  ])("%s names alternatives", (f, msg) => {
+    expect(parseFormula(f)).toEqual({ k: "e", v: { error: "#NAME?", message: msg } });
+  });
+
+  test.each([
+    ["=Project Tracker!D7", "'Project Tracker'!D7"],
+    ["=SUM(Project Tracker!D7:D9)", "'Project Tracker'!D7:D9"],
+    ["=1+Q2 Budget!$A$1", "'Q2 Budget'!$A$1"],
+    ["=My  Big Sheet!B:B", "'My  Big Sheet'!B:B"],
+  ])("unquoted tab name with spaces: %s", (f, quoted) => {
+    expect(parseFormula(f)).toEqual({
+      k: "e",
+      v: { error: "#VALUE!", message: `sheet names with spaces must be quoted: ${quoted}` },
+    });
+  });
+
   test("unknown functions and names give #NAME?, wrong arity #VALUE!", () => {
     expect(parseFormula("=FOO(1)")).toEqual({
       k: "e",
-      v: { error: "#NAME?", message: "unknown function FOO" },
+      v: {
+        error: "#NAME?",
+        message: "unknown function FOO (not supported)",
+      },
     });
     expect(parseFormula("=1+nope")).toMatchObject({ b: { v: { error: "#NAME?" } } });
     expect(parseFormula("=XFE1")).toMatchObject({ v: { error: "#NAME?" } }); // beyond column XFD

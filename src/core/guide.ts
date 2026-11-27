@@ -1,17 +1,18 @@
-// Short system-prompt guide for agents (under 400 tokens; kept under 1,300 characters).
+// Short system-prompt guide for agents. Under 400 tokens: guide.test.ts estimates them.
 
 export const AGENT_GUIDE = `Send a JSON array of ops, applied in order as one atomic batch.
-Ranges: "B2", "A:C", "Budget!A1", "'My Sheet'!A1". Ops take "tab" (default: active tab).
-Values: text, number, bool, null (clears), {"tags":["a","b"]}; "12" is text, "=..." a formula, leading ' forces text.
-Excel formulas: SUM AVERAGE MIN MAX COUNT COUNTA ROUND ROUNDUP ROUNDDOWN ABS INT MOD POWER SQRT IF IFS AND OR NOT IFERROR SUMIF COUNTIF AVERAGEIF VLOOKUP INDEX MATCH CONCAT LEFT RIGHT MID LEN TRIM UPPER LOWER TEXTJOIN SUBSTITUTE TODAY NOW DATE YEAR MONTH DAY HASTAG(cell,tag) COUNTTAG(range,tag)
-Row 1 is the header; filter/sort are view-only.
-Ops (?=optional):
+Pass "tab" on each op; the default is the active tab, and addTab makes the new tab active.
+Ranges: B2, A:C, Budget!A1, 'My Sheet'!A1; quote names with spaces, in formulas too.
+Values: text, number, bool, null (clears), {"tags":["a","b"]} (no commas); "12" is text, "=..." a formula.
+Dates: =DATE(y,m,d), shown as a serial number; date text stays text.
+Excel formulas plus HASTAG(cell,tag) COUNTTAG(range,tag).
+Row 1 is the header; view-only filter/sort move all rows below it, totals too: keep totals above or on another tab.
 set range values(2D) | clear range | format range bold? italic? strike?
 insertRows/deleteRows at(row) count? | insertCols/deleteCols at(letter) count?
-setColWidth col width | addTab name index? | renameTab tab name | deleteTab tab | moveTab tab index
-filter column +one of equals|contains|gt|lt|hasTag|in | clearFilter column?
+setColWidth col(letter) width | addTab name index?(0=first) | renameTab tab name | deleteTab tab | moveTab tab index
+filter column +one of equals|contains|gt|lt|hasTag|in(array) | clearFilter column?
 sort column dir(asc|desc); "column":null removes it
 setTagColor tag color(gray|red|orange|yellow|green|teal|blue|purple)
-Returns {ok:true,changed,formulaErrors} or {ok:false,errors}.
+Returns {ok:true,changed,formulaErrors} or {ok:false,errors}. Reads give values; filter/sort are in the snapshot.
 Example:
-[{"op":"addTab","name":"Budget"},{"op":"set","range":"A1","values":[["Rent",1200,"=B1*12"]]}]`;
+[{"op":"set","tab":"Budget","range":"A1","values":[["Rent",900,"=B1*12"]]}]`;

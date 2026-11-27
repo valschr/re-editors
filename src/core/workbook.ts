@@ -29,14 +29,8 @@ import {
   type Sheet,
   type WorkbookState,
 } from "./model.ts";
-import {
-  type ApplyError,
-  executeOp,
-  type Op,
-  OpFailure,
-  unknownTabMessage,
-  validateOps,
-} from "./ops.ts";
+import { type ApplyError, executeOp, type Op, OpFailure, validateOps } from "./ops.ts";
+import { unknownTabMessage } from "./suggest.ts";
 import { fromSnapshot, toSnapshot, type WorkbookSnapshot } from "./snapshot.ts";
 
 export interface FormulaError {
