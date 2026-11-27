@@ -25,6 +25,7 @@ import { type FillDir, fillOps } from "./fill.ts";
 import { FilterChips } from "./FilterChips.tsx";
 import { FilterMenu } from "./FilterMenu.tsx";
 import { FindBar } from "./FindBar.tsx";
+import type { Match } from "./find.ts";
 import { fmtFields, SHORTCUT_FMT } from "./NumberFormat.tsx";
 import { type Anchor, pointAnchor } from "./popover.tsx";
 import { FormulaBar } from "./FormulaBar.tsx";
@@ -124,6 +125,8 @@ export class Ctl implements UiController {
   ctx: { kind: ContextKind; x: number; y: number } | null = null;
   /** Open find bar: replace row shown, `n` bumps to refocus its input. */
   find: { replace: boolean; n: number } | null = null;
+  /** Find matches the grid highlights (set by the find bar). */
+  findHits: Match[] = [];
   /** Open "Manage tags" dialog (from the context menu). */
   tagMgr: Anchor | null = null;
   gridEl: HTMLElement | null = null;
@@ -266,6 +269,7 @@ export class Ctl implements UiController {
 
   closeFind(): void {
     this.find = null;
+    this.findHits = [];
     this.update();
     this.focusGrid();
   }

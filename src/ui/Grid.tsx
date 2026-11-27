@@ -319,8 +319,20 @@ export function Grid({ c }: { c: Ctl }) {
   // Fill handle: at the selection's bottom-right corner, in the pane holding it.
   const fill = c.fill;
   const handle = !ro && !any && !sel.mode && !fill ? db : null;
-  const overlays = (fR: boolean, fC: boolean) => {
+  const hits = c.find ? c.findHits : [];
+  const overlays = (d0: number, d1: number, k0: number, k1: number, fR: boolean, fC: boolean) => {
     const out = [];
+    for (const m of hits)
+      if (m.d >= d0 && m.d < d1 && m.col >= k0 && m.col < k1) {
+        const on = m.row === sel.anchor.row && m.col === sel.anchor.col;
+        out.push(
+          <div
+            key={`f${m.row}:${m.col}`}
+            class={on ? "ss-findhit ss-on" : "ss-findhit"}
+            style={rect(m.d, m.col, m.d, m.col)}
+          />,
+        );
+      }
     if (db && (db.r1 !== db.r2 || db.c1 !== db.c2))
       out.push(<div key="sel" class="ss-sel" style={rect(db.r1, db.c1, db.r2, db.c2)} />);
     const t = fill?.to;
@@ -384,7 +396,11 @@ export function Grid({ c }: { c: Ctl }) {
     return (
       <>
         {rows}
-        {fR || fC ? <div class="ss-clip">{overlays(fR, fC)}</div> : overlays(fR, fC)}
+        {fR || fC ? (
+          <div class="ss-clip">{overlays(d0, d1, k0, k1, fR, fC)}</div>
+        ) : (
+          overlays(d0, d1, k0, k1, fR, fC)
+        )}
         {ed && edD >= 0 && ed.col < view.cols && edD < fr === fR && ed.col < fc === fC && (
           <CellEditor
             c={c}

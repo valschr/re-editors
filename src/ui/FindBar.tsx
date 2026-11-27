@@ -31,6 +31,12 @@ export function FindBar({ c }: { c: Ctl }) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- version tracks workbook changes
     [c.wb.version, sheet, q, o],
   );
+  // Hand the matches to the grid, which highlights the visible ones.
+  useEffect(() => {
+    if (c.findHits === ms) return;
+    c.findHits = ms;
+    c.update();
+  }, [c, ms]);
   const a = c.selection.anchor;
   const cur = ms.findIndex((m) => m.row === a.row && m.col === a.col);
 

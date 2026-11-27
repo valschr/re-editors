@@ -374,6 +374,16 @@
   cursor: crosshair;
   pointer-events: auto;
 }
+.ss-findhit {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: rgb(250 204 21 / 0.35);
+}
+.ss-findhit.ss-on {
+  background: rgb(249 115 22 / 0.4);
+}
 .ss-refbox {
   border: 2px dashed currentColor;
   background: color-mix(in srgb, currentColor 8%, transparent);

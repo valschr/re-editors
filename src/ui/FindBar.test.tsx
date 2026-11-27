@@ -63,6 +63,24 @@ describe("find bar", () => {
     expect(count()).toBe("No results");
   });
 
+  test("matching cells are highlighted, the current one more strongly", () => {
+    const { grid, find, type } = setup();
+    const hits = () => document.querySelectorAll(".ss-findhit").length;
+    const on = () => document.querySelectorAll(".ss-findhit.ss-on").length;
+    fireEvent.keyDown(grid, { key: "f", metaKey: true });
+    type(find()!, "apple");
+    expect(hits()).toBe(4);
+    expect(on()).toBe(0);
+    fireEvent.keyDown(find()!, { key: "Enter" });
+    expect(on()).toBe(1);
+    type(find()!, "");
+    expect(hits()).toBe(0);
+    type(find()!, "pear");
+    expect(hits()).toBe(1);
+    fireEvent.keyDown(find()!, { key: "Escape" });
+    expect(hits()).toBe(0);
+  });
+
   test("Escape closes it and returns focus to the grid", () => {
     const { grid, find } = setup();
     fireEvent.keyDown(grid, { key: "f", ctrlKey: true });
