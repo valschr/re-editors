@@ -363,6 +363,71 @@
   gap: 6px;
 }
 
+/* ---------------------------------------------------------------- tag manager */
+
+.ss-tagmgr {
+  width: 300px;
+  padding: 8px;
+}
+
+.ss-tagmgr-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ss-tagmgr-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 30px;
+}
+
+.ss-tagmgr-line .ss-tag {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ss-tagmgr-count {
+  flex: none;
+  margin: 0 4px 0 auto;
+  color: var(--ss-muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ss-tagmgr-swatches {
+  display: flex;
+  gap: 8px;
+  padding: 4px 4px 8px;
+}
+
+.ss-tagmgr-dot {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: hsl(var(--ss-h) var(--ss-s) 55%);
+}
+
+button.ss-tagmgr-dot {
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+}
+
+button.ss-tagmgr-dot[aria-pressed="true"] {
+  outline: 2px solid var(--ss-foreground);
+  outline-offset: 2px;
+}
+
+button.ss-tagmgr-dot:focus-visible {
+  outline: 2px solid var(--ss-ring);
+  outline-offset: 2px;
+}
+
 /* ---------------------------------------------------------------- filter chips */
 
 .ss-chips {

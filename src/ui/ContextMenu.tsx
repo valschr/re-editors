@@ -1,9 +1,9 @@
 // Right-click menu for cells, row headers and column headers. The row and
 // column items are shared with the toolbar's "More actions" menu.
 
-import { indexToCol, type Op } from "../core/index.ts";
+import { indexToCol, isTags, type Op } from "../core/index.ts";
 import { readClipboard, writeClipboard } from "./clipboard.ts";
-import { ArrowDown, ArrowUp, Columns3, Eraser, Filter, Rows3, Trash2 } from "./icons.tsx";
+import { ArrowDown, ArrowUp, Columns3, Eraser, Filter, Rows3, Tags, Trash2 } from "./icons.tsx";
 import { type Anchor, Menu, MenuItem, MenuSeparator, selectionBounds } from "./popover.tsx";
 import { selRanges, viewOf } from "./selection.ts";
 import type { Ctl } from "./Spreadsheet.tsx";
@@ -96,7 +96,8 @@ export function ContextMenu(p: { c: Ctl; kind: ContextKind; anchor: Anchor; onCl
     writeClipboard(c.copy(cut));
     p.onClose();
   };
-  const col = c.selection.anchor.col;
+  const { row, col } = c.selection.anchor;
+  const tagged = kind === "cells" && isTags(c.wb.getCell(c.wb.activeSheet.name, row, col)?.input);
   const letter = indexToCol(col);
   const what = kind === "rows" ? "rows" : kind === "cols" ? "columns" : "cells";
   return (
@@ -142,6 +143,19 @@ export function ContextMenu(p: { c: Ctl; kind: ContextKind; anchor: Anchor; onCl
             onSelect={() => {
               p.onClose();
               c.openFilterMenu(col, p.anchor as DOMRect);
+            }}
+          />
+        </>
+      )}
+      {tagged && (
+        <>
+          <MenuSeparator />
+          <MenuItem
+            label="Manage tags…"
+            icon={<Tags />}
+            onSelect={() => {
+              c.openTags(p.anchor);
+              p.onClose();
             }}
           />
         </>
