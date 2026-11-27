@@ -15,8 +15,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* Square frame: the toolbar, header row, gutter, scrollbars and tab bar are
+     square, and a rounded frame clips them unevenly at the corners. Popovers,
+     menus and pills keep --ss-radius. */
   border: 1px solid var(--ss-border);
-  border-radius: var(--ss-radius);
   background: var(--ss-background);
   color: var(--ss-foreground);
   font-family: var(--font-sans, "Geist", "Inter", system-ui, sans-serif);
