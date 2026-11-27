@@ -3,6 +3,11 @@
 // column headers and row gutter. Only visible rows and columns (plus
 // overscan) are rendered; rows are memoized and re-render only when one of
 // their cells changed or the layout did.
+//
+// Freeze panes: each band of rows (the sticky frozen band at the top, then the
+// scrolling body) holds a gutter, a sticky pane for the frozen columns and the
+// scrolling cells. All panes share one coordinate system (display row * H,
+// lefts[col]), so overlays are drawn in full in each pane and clipped to it.
 
 import { Component, type ComponentChildren } from "preact";
 import { useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -153,18 +158,24 @@ export function Grid({ c }: { c: Ctl }) {
   const cw = lefts[view.cols]!;
   const vh = vp.h || 600;
   const vw = vp.w || 1200;
+  // Frozen display rows and columns; FH/FW is their size in px.
+  const fr = Math.min(sheet.frozenRows, n);
+  const fc = Math.min(sheet.frozenCols, view.cols);
+  const FH = fr * H;
+  const FW = lefts[fc]!;
 
+  // Scrolling rows and columns in view (frozen ones are always rendered).
   const win = (t: number, l: number) => [
-    Math.max(0, Math.floor(t / H) - OVERSCAN_ROWS),
+    Math.max(fr, Math.floor(t / H) + fr - OVERSCAN_ROWS),
     Math.min(n, Math.ceil((t + vh) / H) + OVERSCAN_ROWS),
-    Math.max(0, colAt(lefts, l) - OVERSCAN_COLS),
+    Math.max(fc, colAt(lefts, l + FW) - OVERSCAN_COLS),
     Math.min(view.cols, colAt(lefts, l + vw - GUTTER) + 1 + OVERSCAN_COLS),
   ];
   const [r0, r1, c0, c1] = win(pos.current.t, pos.current.l) as [number, number, number, number];
   const key = `${r0},${r1},${c0},${c1}`;
   const shown = useRef(key);
   shown.current = key;
-  c.page = Math.max(1, Math.floor(vh / H) - 2);
+  c.page = Math.max(1, Math.floor((vh - FH) / H) - 2);
 
   const onScroll = () => {
     const el = scroller.current!;
@@ -202,15 +213,16 @@ export function Grid({ c }: { c: Ctl }) {
     if (fd < 0) return;
     const ch = el.clientHeight || vh;
     const cwv = el.clientWidth || vw;
+    // Frozen cells are always in view; others must clear the frozen panes.
     const top = H + fd * H;
-    if (sel.mode !== "cols" && sel.mode !== "all") {
-      if (top < el.scrollTop + H) el.scrollTop = top - H;
+    if (sel.mode !== "cols" && sel.mode !== "all" && fd >= fr) {
+      if (top < el.scrollTop + H + FH) el.scrollTop = top - H - FH;
       else if (top + H > el.scrollTop + ch) el.scrollTop = top + H - ch;
     }
     const x = GUTTER + lefts[sel.focus.col]!;
     const w = lefts[sel.focus.col + 1]! - lefts[sel.focus.col]!;
-    if (sel.mode !== "rows" && sel.mode !== "all") {
-      if (x < el.scrollLeft + GUTTER) el.scrollLeft = x - GUTTER;
+    if (sel.mode !== "rows" && sel.mode !== "all" && sel.focus.col >= fc) {
+      if (x < el.scrollLeft + GUTTER + FW) el.scrollLeft = x - GUTTER - FW;
       else if (x + w > el.scrollLeft + cwv) el.scrollLeft = x + w - cwv;
     }
     onScroll();
@@ -237,97 +249,89 @@ export function Grid({ c }: { c: Ctl }) {
     window.addEventListener("pointerup", up);
   };
 
-  // Column headers.
-  const heads = [];
+  // Column headers k0..k1.
   const filtered = new Set(sheet.filters.map((f) => f.col));
-  for (let col = c0; col < c1; col++) {
-    const x = lefts[col]!;
-    const L = indexToCol(col);
-    const on = db && col >= db.c1 && col <= db.c2;
-    heads.push(
-      <div
-        key={col}
-        role="columnheader"
-        aria-colindex={col + 2}
-        class={`ss-ch${on ? " ss-hsel" : ""}`}
-        data-c={col}
-        style={`left:${x}px;width:${lefts[col + 1]! - x}px`}
-      >
-        <span>{L}</span>
-        <button
-          type="button"
-          tabIndex={-1}
-          class={`ss-hbtn${filtered.has(col) || sheet.sort?.col === col ? " ss-on" : ""}`}
-          aria-label={`Filter and sort column ${L}`}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => c.openFilterMenu(col, e.currentTarget.getBoundingClientRect())}
+  const heads = (k0: number, k1: number) => {
+    const out = [];
+    for (let col = k0; col < k1; col++) {
+      const x = lefts[col]!;
+      const L = indexToCol(col);
+      const on = db && col >= db.c1 && col <= db.c2;
+      out.push(
+        <div
+          key={col}
+          role="columnheader"
+          aria-colindex={col + 2}
+          class={`ss-ch${on ? " ss-hsel" : ""}`}
+          data-c={col}
+          style={`left:${x}px;width:${lefts[col + 1]! - x}px`}
         >
-          <ChevronDown size={12} />
-        </button>
-        {!ro && (
-          <div
-            class="ss-resize"
-            aria-hidden="true"
-            onPointerDown={(e) => startResize(col, e)}
+          <span>{L}</span>
+          <button
+            type="button"
+            tabIndex={-1}
+            class={`ss-hbtn${filtered.has(col) || sheet.sort?.col === col ? " ss-on" : ""}`}
+            aria-label={`Filter and sort column ${L}`}
             onMouseDown={(e) => e.stopPropagation()}
-          />
-        )}
-      </div>,
-    );
-  }
+            onClick={(e) => c.openFilterMenu(col, e.currentTarget.getBoundingClientRect())}
+          >
+            <ChevronDown size={12} />
+          </button>
+          {!ro && (
+            <div
+              class="ss-resize"
+              aria-hidden="true"
+              onPointerDown={(e) => startResize(col, e)}
+              onMouseDown={(e) => e.stopPropagation()}
+            />
+          )}
+        </div>,
+      );
+    }
+    return out;
+  };
 
-  // Rows and gutter.
-  const rows = [];
-  const gutter = [];
-  for (let d = r0; d < r1; d++) {
-    const row = toStored(view, d);
-    const on = db && d >= db.r1 && d <= db.r2;
-    gutter.push(
-      <div key={row} class={`ss-rh${on ? " ss-hsel" : ""}`} data-r={row} style={`top:${d * H}px`}>
-        {row + 1}
-      </div>,
-    );
-    rows.push(
-      <Row
-        key={row}
-        sheet={sheet}
-        row={row}
-        d={d}
-        c0={c0}
-        c1={c1}
-        lefts={lefts}
-        stamp={c.stamps.get(row) ?? 0}
-        epoch={c.epoch}
-        idp={c.idp}
-      />,
-    );
-  }
+  // Row headers of display rows d0..d1.
+  const gutter = (d0: number, d1: number) => {
+    const out = [];
+    for (let d = d0; d < d1; d++) {
+      const row = toStored(view, d);
+      const on = db && d >= db.r1 && d <= db.r2;
+      out.push(
+        <div key={row} class={`ss-rh${on ? " ss-hsel" : ""}`} data-r={row} style={`top:${d * H}px`}>
+          {row + 1}
+        </div>,
+      );
+    }
+    return out;
+  };
 
-  // Overlays: selection, active cell, formula references, editor.
-  const overlays = [];
+  // Overlays: selection, active cell, formula references. Built once per pane.
   const rect = (r1: number, c1: number, r2: number, c2: number) =>
     box(r1 * H, lefts[c1]!, lefts[c2 + 1]! - lefts[c1]!, (r2 - r1 + 1) * H);
-  if (db && (db.r1 !== db.r2 || db.c1 !== db.c2))
-    overlays.push(<div key="sel" class="ss-sel" style={rect(db.r1, db.c1, db.r2, db.c2)} />);
   const ad = toDisplay(view, sel.anchor.row);
-  if (ad >= 0)
-    overlays.push(
-      <div key="act" class="ss-act" style={rect(ad, sel.anchor.col, ad, sel.anchor.col)} />,
-    );
   // References are highlighted on the tab they point to (also while pointing from another tab).
   const any = c.edit;
   const ed = any && any.sheetId === sheet.id ? any : null;
-  if (any?.text.startsWith("=")) {
-    const lname = sheet.name.toLowerCase();
-    const home = c.wb.getSheet(any.sheetId)?.name ?? "";
-    referencedRanges(any.text).forEach((r, i) => {
+  const refs = any?.text.startsWith("=") ? referencedRanges(any.text) : [];
+  const lname = sheet.name.toLowerCase();
+  const home = any ? (c.wb.getSheet(any.sheetId)?.name ?? "") : "";
+  const overlays = () => {
+    const out = [];
+    if (db && (db.r1 !== db.r2 || db.c1 !== db.c2))
+      out.push(<div key="sel" class="ss-sel" style={rect(db.r1, db.c1, db.r2, db.c2)} />);
+    if (ad >= 0)
+      out.push(
+        <div key="act" class="ss-act" style={rect(ad, sel.anchor.col, ad, sel.anchor.col)} />,
+      );
+    refs.forEach((r, i) => {
       const { start, end } = r.range;
       if ((r.range.sheet ?? home).toLowerCase() !== lname) return;
       // Over the displayed rows of the range (a sorted view can reverse its ends).
       const span = displaySpan(view, start.row, end.row);
       if (!span || start.col >= view.cols) return;
       const cc = Math.min(end.col, view.cols - 1);
-      overlays.push(
+      out.push(
         <div
           key={`r${i}`}
           class={`ss-refbox ss-ref${i % REF_COLORS}`}
@@ -335,10 +339,72 @@ export function Grid({ c }: { c: Ctl }) {
         />,
       );
     });
-  }
+    return out;
+  };
   const edD = ed ? toDisplay(view, ed.row) : -1;
 
-  const activeRendered = ad >= r0 && ad < r1 && sel.anchor.col >= c0 && sel.anchor.col < c1;
+  // Cells of display rows d0..d1 over columns k0..k1, with overlays and the
+  // editor when it sits in this pane. `fR` / `fC` say which pane.
+  const pane = (d0: number, d1: number, k0: number, k1: number, fR: boolean, fC: boolean) => {
+    const rows = [];
+    for (let d = d0; d < d1; d++) {
+      const row = toStored(view, d);
+      rows.push(
+        <Row
+          key={row}
+          sheet={sheet}
+          row={row}
+          d={d}
+          c0={k0}
+          c1={k1}
+          lefts={lefts}
+          stamp={c.stamps.get(row) ?? 0}
+          epoch={c.epoch}
+          idp={c.idp}
+        />,
+      );
+    }
+    return (
+      <>
+        {rows}
+        {fR || fC ? <div class="ss-clip">{overlays()}</div> : overlays()}
+        {ed && edD >= 0 && ed.col < view.cols && edD < fr === fR && ed.col < fc === fC && (
+          <CellEditor
+            c={c}
+            top={edD * H}
+            left={lefts[ed.col]!}
+            width={lefts[ed.col + 1]! - lefts[ed.col]!}
+          />
+        )}
+      </>
+    );
+  };
+
+  // A band of rows: gutter, frozen-column pane, scrolling cells.
+  const band = (d0: number, d1: number, fR: boolean) => (
+    <div
+      class={fR ? "ss-body ss-fr" : "ss-body"}
+      style={fR ? `height:${FH}px;margin-bottom:-${FH}px` : `height:${n * H}px`}
+    >
+      <div class="ss-gutter" aria-hidden="true">
+        {gutter(d0, d1)}
+      </div>
+      {fc > 0 && (
+        <div class="ss-cells ss-fc" style={`width:${FW}px;margin-right:-${FW}px`}>
+          {pane(d0, d1, 0, fc, fR, true)}
+        </div>
+      )}
+      <div class="ss-cells" style={`width:${cw}px`}>
+        {pane(d0, d1, c0, c1, fR, false)}
+      </div>
+    </div>
+  );
+
+  // Frozen rows past the viewport are never visible.
+  const frEnd = Math.min(fr, Math.ceil(vh / H) + 1);
+  const inView = (d: number, col: number) =>
+    (d < frEnd || (d >= r0 && d < r1)) && (col < fc || (col >= c0 && col < c1));
+  const activeRendered = ad >= 0 && inView(ad, sel.anchor.col);
   return (
     <div
       ref={scroller}
@@ -356,76 +422,46 @@ export function Grid({ c }: { c: Ctl }) {
       onKeyDown={c.onKey}
       onScroll={onScroll}
     >
-      <div class="ss-canvas" style={`width:${GUTTER + cw}px;height:${H + n * H}px`}>
+      {/* Pointer events by target: a cell has data-r and data-c, a row header
+          only data-r, a column header only data-c. */}
+      <div
+        class="ss-canvas"
+        style={`width:${GUTTER + cw}px;height:${H + n * H}px`}
+        onMouseDown={(e) => {
+          const [row, col] = hit(e);
+          if (row !== null && col !== null) c.cellDown(row, col, e);
+          else if (row !== null) c.headDown("rows", row, e);
+          else if (col !== null) c.headDown("cols", col, e);
+        }}
+        onContextMenu={(e) => {
+          const [row, col] = hit(e);
+          if (row !== null && col !== null) c.contextMenu("cells", row, col, e);
+          else if (row !== null) c.contextMenu("rows", row, 0, e);
+          else if (col !== null) c.contextMenu("cols", 0, col, e);
+        }}
+        onMouseOver={(e) => c.over(...hit(e))}
+        onDblClick={(e) => {
+          const [row, col] = hit(e);
+          if (row !== null && col !== null && !c.edit) c.startEdit();
+        }}
+      >
         <div class="ss-head" role="row" aria-rowindex={1}>
           <div
             class="ss-corner"
             aria-label="Select all"
             onMouseDown={(e) => (e.preventDefault(), c.selectAll(), c.focusGrid())}
           />
-          <div
-            class="ss-heads"
-            style={`width:${cw}px`}
-            onMouseDown={(e) => {
-              const [, col] = hit(e);
-              if (col !== null) c.headDown("cols", col, e);
-            }}
-            onContextMenu={(e) => {
-              const [, col] = hit(e);
-              if (col !== null) c.contextMenu("cols", 0, col, e);
-            }}
-            onMouseOver={(e) => c.over(null, hit(e)[1])}
-          >
-            {heads}
+          {fc > 0 && (
+            <div class="ss-heads ss-fc" style={`width:${FW}px;margin-right:-${FW}px`}>
+              {heads(0, fc)}
+            </div>
+          )}
+          <div class="ss-heads" style={`width:${cw}px`}>
+            {heads(c0, c1)}
           </div>
         </div>
-        <div class="ss-body" style={`height:${n * H}px`}>
-          <div
-            class="ss-gutter"
-            aria-hidden="true"
-            onMouseDown={(e) => {
-              const [row] = hit(e);
-              if (row !== null) c.headDown("rows", row, e);
-            }}
-            onContextMenu={(e) => {
-              const [row] = hit(e);
-              if (row !== null) c.contextMenu("rows", row, 0, e);
-            }}
-            onMouseOver={(e) => c.over(hit(e)[0], null)}
-          >
-            {gutter}
-          </div>
-          <div
-            class="ss-cells"
-            style={`width:${cw}px`}
-            onMouseDown={(e) => {
-              const [row, col] = hit(e);
-              if (row !== null && col !== null) c.cellDown(row, col, e);
-            }}
-            onContextMenu={(e) => {
-              const [row, col] = hit(e);
-              if (row !== null && col !== null && !(e.target as Element).closest(".ss-editor"))
-                c.contextMenu("cells", row, col, e);
-            }}
-            onMouseOver={(e) => {
-              if (c.drag) c.over(...hit(e));
-            }}
-            onDblClick={(e) => {
-              if (hit(e)[1] !== null && !c.edit) c.startEdit();
-            }}
-          >
-            {rows}
-            {overlays}
-            {ed && edD >= 0 && ed.col < view.cols && (
-              <CellEditor
-                c={c}
-                top={edD * H}
-                left={lefts[ed.col]!}
-                width={lefts[ed.col + 1]! - lefts[ed.col]!}
-              />
-            )}
-          </div>
-        </div>
+        {fr > 0 && band(0, frEnd, true)}
+        {band(r0, r1, false)}
       </div>
     </div>
   );

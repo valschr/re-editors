@@ -1119,3 +1119,122 @@ describe("agent surface", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("freeze panes", () => {
+  const pick = (name: string) => fireEvent.click(screen.getByRole("menuitem", { name }));
+  const scroll = (grid: HTMLElement, t: number, l: number) => {
+    grid.scrollTop = t;
+    grid.scrollLeft = l;
+    fireEvent.scroll(grid);
+  };
+
+  test("frozen rows and columns stay rendered in their panes while scrolling", () => {
+    const { grid, cell } = setup([
+      {
+        op: "set",
+        range: "A1",
+        values: [
+          ["H1", "H2"],
+          ["a", "b"],
+        ],
+      },
+      { op: "set", range: "AX50000", values: [["end"]] },
+      { op: "freeze", rows: 2, cols: 1 },
+    ]);
+    const band = grid.querySelector(".ss-fr")!;
+    expect(band.querySelector('.ss-fc .ss-row[data-r="0"] [data-c="0"]')!.textContent).toBe("H1");
+    expect(band.querySelector('.ss-row[data-r="1"] [data-c="1"]')!.textContent).toBe("b");
+    expect(grid.querySelector('.ss-head .ss-fc [data-c="0"]')!.textContent).toBe("A");
+    // Dividers: the frozen band and the three frozen-column panes (head, band, body).
+    expect(grid.querySelectorAll(".ss-fr").length).toBe(1);
+    expect(grid.querySelectorAll(".ss-fc").length).toBe(3);
+    scroll(grid, 28 * 25_000, 120 * 30);
+    expect(cell(0, 0).closest(".ss-fr .ss-fc")).not.toBeNull();
+    expect(cell(1, 0).textContent).toBe("a");
+    expect(cell(0, 1)).toBeNull(); // scrolled out horizontally
+    expect(cell(25_005, 0).closest(".ss-fc")).not.toBeNull();
+    expect(cell(25_005, 32).closest(".ss-fc, .ss-fr")).toBeNull();
+    expect(grid.querySelector('.ss-fr .ss-rh[data-r="1"]')).not.toBeNull();
+    expect(grid.querySelectorAll(".ss-row").length).toBeLessThan(140);
+  });
+
+  test("freeze counts display positions in a sorted view", () => {
+    const { grid } = setup([
+      { op: "set", range: "A1", values: [["H"], [3], [2]] },
+      { op: "sort", column: "A", dir: "asc" },
+      { op: "freeze", rows: 2 },
+    ]);
+    const band = grid.querySelector(".ss-fr")!;
+    expect([...band.querySelectorAll(".ss-rh")].map((e) => e.textContent)).toEqual(["1", "3"]);
+  });
+
+  test("row and column menus freeze and unfreeze; undo restores", () => {
+    const { wb, grid } = setup([{ op: "set", range: "A1", values: [["H"], [1], [2]] }]);
+    fireEvent.contextMenu(grid.querySelector('.ss-rh[data-r="2"]')!);
+    expect(screen.queryByRole("menuitem", { name: "Unfreeze rows" })).toBeNull();
+    pick("Freeze up to row 3");
+    expect(wb.activeSheet.frozenRows).toBe(3);
+    expect(grid.querySelectorAll(".ss-fr .ss-rh").length).toBe(3);
+    fireEvent.contextMenu(grid.querySelector('.ss-ch[data-c="1"]')!);
+    pick("Freeze up to column B");
+    expect(wb.activeSheet.frozenCols).toBe(2);
+    fireEvent.contextMenu(grid.querySelector('.ss-rh[data-r="0"]')!);
+    pick("Unfreeze rows");
+    expect(wb.activeSheet.frozenRows).toBe(0);
+    expect(grid.querySelector(".ss-fr")).toBeNull();
+    void act(() => void wb.undo());
+    expect(wb.activeSheet.frozenRows).toBe(3);
+    expect(grid.querySelector(".ss-fr")).not.toBeNull();
+    fireEvent.contextMenu(grid.querySelector('.ss-ch[data-c="0"]')!);
+    pick("Unfreeze columns");
+    expect(wb.activeSheet.frozenCols).toBe(0);
+  });
+
+  test("toolbar toggles a frozen header row", () => {
+    const { wb } = setup();
+    const more = () => fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    more();
+    pick("Freeze header row");
+    expect(wb.activeSheet.frozenRows).toBe(1);
+    more();
+    pick("Unfreeze rows");
+    expect(wb.activeSheet.frozenRows).toBe(0);
+  });
+
+  test("editing a frozen cell while scrolled", () => {
+    const { grid, cell, editor, key, v } = setup([
+      { op: "set", range: "A1", values: [["H"]] },
+      { op: "freeze", rows: 1, cols: 1 },
+    ]);
+    scroll(grid, 28 * 300, 120 * 10);
+    fireEvent.mouseDown(cell(0, 0));
+    fireEvent.mouseUp(window);
+    expect([grid.scrollTop, grid.scrollLeft]).toEqual([28 * 300, 120 * 10]);
+    key("F2");
+    expect(editor()!.closest(".ss-fr .ss-fc")).not.toBeNull();
+    const box = editor()!.closest(".ss-editor") as HTMLElement;
+    expect([box.style.top, box.style.left]).toEqual(["0px", "0px"]);
+    type(editor()!, "Name");
+    fireEvent.keyDown(editor()!, { key: "Enter" });
+    expect(v("A1")).toBe("Name");
+    // A2 is below the band: the body scrolls back so it is not hidden.
+    expect(grid.scrollTop).toBe(0);
+  });
+
+  test("keyboard moves scroll cells out from under the frozen panes", () => {
+    const { grid, cell, key } = setup([{ op: "freeze", rows: 2, cols: 1 }]);
+    fireEvent.mouseDown(cell(10, 3));
+    fireEvent.mouseUp(window);
+    scroll(grid, 28 * 9, 120 * 3);
+    key("ArrowUp");
+    // Row 10 (display 9, canvas top 28 + 9 * 28) just clears the 28 px header and 2 frozen rows.
+    expect(grid.scrollTop).toBe(28 + 9 * 28 - 28 - 56);
+    key("ArrowLeft");
+    // Column C (canvas x 48 + 240) just clears the gutter and frozen column A (120 px).
+    expect(grid.scrollLeft).toBe(240 - 120);
+    // Jumping into the frozen rows and columns does not scroll.
+    key("ArrowUp", { ctrlKey: true });
+    key("ArrowLeft", { ctrlKey: true });
+    expect([grid.scrollTop, grid.scrollLeft]).toEqual([28 + 9 * 28 - 28 - 56, 240 - 120]);
+  });
+});

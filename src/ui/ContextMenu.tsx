@@ -5,7 +5,7 @@ import { indexToCol, type Op } from "../core/index.ts";
 import { readClipboard, writeClipboard } from "./clipboard.ts";
 import { ArrowDown, ArrowUp, Columns3, Eraser, Filter, Rows3, Trash2 } from "./icons.tsx";
 import { type Anchor, Menu, MenuItem, MenuSeparator, selectionBounds } from "./popover.tsx";
-import { selRanges, viewOf } from "./selection.ts";
+import { displayBounds, selRanges, toStored, viewOf } from "./selection.ts";
 import type { Ctl } from "./Spreadsheet.tsx";
 import type { UiController } from "./types.ts";
 
@@ -99,6 +99,13 @@ export function ContextMenu(p: { c: Ctl; kind: ContextKind; anchor: Anchor; onCl
   const col = c.selection.anchor.col;
   const letter = indexToCol(col);
   const what = kind === "rows" ? "rows" : kind === "cols" ? "columns" : "cells";
+  // Freeze up to the last selected row (display position) or column.
+  const sheet = c.wb.activeSheet;
+  const view = c.view();
+  const db = displayBounds(c.selection, view);
+  const fr = kind === "rows" && db ? db.r2 + 1 : 0;
+  const fc = kind === "cols" && db ? db.c2 + 1 : 0;
+  const frozen = kind === "rows" ? sheet.frozenRows : sheet.frozenCols;
   return (
     <Menu
       anchor={p.anchor}
@@ -144,6 +151,27 @@ export function ContextMenu(p: { c: Ctl; kind: ContextKind; anchor: Anchor; onCl
               c.openFilterMenu(col, p.anchor as DOMRect);
             }}
           />
+        </>
+      )}
+      {kind !== "cells" && (
+        <>
+          <MenuSeparator />
+          <MenuItem
+            label={
+              kind === "rows"
+                ? `Freeze up to row ${toStored(view, fr - 1) + 1}`
+                : `Freeze up to column ${indexToCol(fc - 1)}`
+            }
+            disabled={ro || (kind === "rows" ? fr < 1 || fr > 1000 : fc < 1 || fc > 50)}
+            onSelect={act([{ op: "freeze", ...(kind === "rows" ? { rows: fr } : { cols: fc }) }])}
+          />
+          {frozen > 0 && (
+            <MenuItem
+              label={`Unfreeze ${what}`}
+              disabled={ro}
+              onSelect={act([{ op: "freeze", [kind]: 0 }])}
+            />
+          )}
         </>
       )}
       <MenuSeparator />
