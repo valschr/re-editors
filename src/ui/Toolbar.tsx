@@ -318,6 +318,11 @@ export function Toolbar({ ui }: ChromeProps) {
             disabled={readOnly}
             onSelect={() => act(onSel({ op: "clear" }))()}
           />
+          <MenuItem
+            label={sheet.frozenRows ? "Unfreeze rows" : "Freeze header row"}
+            disabled={readOnly}
+            onSelect={act([{ op: "freeze", rows: sheet.frozenRows ? 0 : 1 }])}
+          />
           <MenuSeparator />
           <MenuItem
             label="Import CSV…"

@@ -160,6 +160,28 @@
   position: relative;
   display: flex;
 }
+/* Freeze panes: a sticky band of frozen rows and sticky frozen-column panes.
+   The 1px shadow plus the cells' 1px border make a 2px divider. */
+.ss-fr {
+  position: sticky;
+  top: 28px;
+  z-index: 3;
+  background: var(--ss-background);
+  box-shadow: 0 1px 0 var(--ss-border);
+}
+.ss-fc {
+  position: sticky;
+  left: 48px;
+  z-index: 2;
+  background: var(--ss-background);
+  box-shadow: 1px 0 0 var(--ss-border);
+}
+.ss-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
 .ss-ch,
 .ss-rh {
   position: absolute;
