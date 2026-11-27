@@ -1,0 +1,88 @@
+// Contract between the UI pieces built in parallel: the grid/editing core
+// (Spreadsheet, Grid, editor, formula bar) and the chrome (Toolbar, TabBar,
+// FilterMenu, FilterChips). Change only with the project manager.
+
+import type {
+  ApplyResult,
+  CellAddr,
+  Op,
+  ReadResult,
+  Workbook,
+  WorkbookSnapshot,
+} from "../core/index.ts";
+
+/** Selection inside the active sheet. Rows are STORED (0-based) row indices. */
+export interface Selection {
+  /** Where the selection started (the active cell). */
+  anchor: CellAddr;
+  /** The opposite corner. anchor === focus for a single cell. */
+  focus: CellAddr;
+  /** Set when a whole column or row header was clicked. */
+  mode?: "cells" | "cols" | "rows" | "all";
+}
+
+/**
+ * Controller handed to every chrome component. Created once per mounted
+ * Spreadsheet by the grid/editing core.
+ */
+export interface UiController {
+  readonly wb: Workbook;
+  readonly readOnly: boolean;
+  /** Current selection on the active sheet. */
+  readonly selection: Selection;
+  /** The selection as an A1 range on the active sheet, e.g. "B2:C4" (no sheet prefix). */
+  selectedRange(): string;
+  /** Applies ops through the workbook (no-op returning an error result when readOnly). */
+  apply(ops: Op[]): ApplyResult;
+  /** Returns keyboard focus to the grid. */
+  focusGrid(): void;
+  /** Opens the filter menu for a 0-based column, anchored to a DOM rect. */
+  openFilterMenu(col: number, anchor: DOMRect): void;
+  /** Starts editing the active cell (e.g. after a toolbar action). */
+  startEdit(initialText?: string): void;
+}
+
+/** Props for chrome components: <Toolbar ui />, <TabBar ui />, <FilterChips ui />. */
+export interface ChromeProps {
+  ui: UiController;
+  /** Bumps on every workbook change so chrome re-renders. */
+  version: number;
+}
+
+export interface FilterMenuProps extends ChromeProps {
+  /** 0-based column. */
+  col: number;
+  anchor: DOMRect;
+  onClose(): void;
+}
+
+/** Imperative handle exposed through the Spreadsheet `ref` (agent surface). */
+export interface SpreadsheetHandle {
+  readonly workbook: Workbook;
+  apply(ops: Op[] | Op): ApplyResult;
+  snapshot(): WorkbookSnapshot;
+  read(range?: string, opts?: { tab?: string; maxRows?: number }): ReadResult;
+  undo(): boolean;
+  redo(): boolean;
+  /** Moves the selection (A1 on the active sheet, or "Tab!A1") and scrolls it into view. */
+  select(range: string): void;
+  focus(): void;
+}
+
+export interface SpreadsheetProps {
+  /** A workbook created with createWorkbook(); takes precedence over initialSnapshot. */
+  workbook?: Workbook;
+  /** Used to create a workbook when `workbook` is not given. */
+  initialSnapshot?: WorkbookSnapshot;
+  /** Called after every change (apply, undo, redo) with a fresh snapshot and the ops applied (if any). */
+  onChange?: (snapshot: WorkbookSnapshot, ops: Op[]) => void;
+  readOnly?: boolean;
+  /** Pixel height (number) or any CSS length. Default 480. */
+  height?: number | string;
+  /** Extra class on the root element. */
+  class?: string;
+  /** Hide parts of the chrome. */
+  toolbar?: boolean;
+  formulaBar?: boolean;
+  tabs?: boolean;
+}
