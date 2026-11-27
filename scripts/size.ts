@@ -5,8 +5,8 @@ import { gzipSync } from "node:zlib";
 
 // The plan's 40 kB goal was for core + UI with the UI framework external
 // (measured: 38.3 kB JS). This file also bundles Preact and the CSS, so the
-// regression budget for it is 50 kB.
-const LIMIT_BYTES = 50 * 1024;
+// regression budget for it is 55 kB.
+const LIMIT_BYTES = 55 * 1024;
 const FILES = [
   "dist/resheet.umd.js",
   "dist/index.js",

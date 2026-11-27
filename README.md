@@ -376,7 +376,7 @@ Measured with `vp run size` (gzip level 9) on Nov 27, 2026.
 | `dist/styles.css`     | `resheet/styles.css`                              |  15 kB |  3.2 kB |
 
 The ESM files are left unminified for app bundlers, which minify them. CI fails
-when the UMD file grows past 50 kB (`scripts/size.ts`).
+when the UMD file grows past 55 kB (`scripts/size.ts`).
 
 ## Performance
 
