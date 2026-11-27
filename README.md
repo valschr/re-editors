@@ -11,14 +11,14 @@
 </p>
 
 <p align="center">
-  <a href="https://OWNER.github.io/resheet/"><strong>Live demo</strong></a> ·
+  <a href="https://valschr.github.io/resheet/"><strong>Live demo</strong></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#operations">Operations</a> ·
   <a href="#agent-guide">Agent guide</a>
 </p>
 
 <p align="center">
-  <a href="https://OWNER.github.io/resheet/"><img src="assets/demo.gif" width="900" alt="resheet demo: a formula typed with function autocomplete, an agent filtering and sorting the sheet, a row inserted from the right-click menu, and dark mode"></a>
+  <a href="https://valschr.github.io/resheet/"><img src="assets/demo.gif" width="900" alt="resheet demo: a formula typed with function autocomplete, an agent filtering and sorting the sheet, a row inserted from the right-click menu, and dark mode"></a>
 </p>
 
 <p align="center"><sub>22 seconds, recorded from the playground. <a href="assets/demo.mp4">MP4 version</a>.</sub></p>
@@ -88,7 +88,7 @@ on the same sheet at the same time.
 
 ## Try it
 
-The [live demo](https://OWNER.github.io/resheet/) is the playground from [examples/demo](examples/demo):
+The [live demo](https://valschr.github.io/resheet/) is the playground from [examples/demo](examples/demo):
 a task tracker and a budget with tags, formulas and a cross-tab reference, next
 to an agent console where you can paste operation batches, read ranges, view the
 snapshot and load 50,000 rows.
