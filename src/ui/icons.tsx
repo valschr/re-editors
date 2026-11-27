@@ -71,6 +71,7 @@ export const ChevronDown = icon("m6 9 6 6 6-6");
 export const ChevronLeft = icon("m15 18-6-6 6-6");
 export const ChevronRight = icon("m9 18 6-6-6-6");
 export const Plus = icon("M5 12h14M12 5v14");
+export const Minus = icon("M5 12h14");
 export const X = icon("M18 6 6 18M6 6l12 12");
 export const Tags = icon(
   "m15 5 6.3 6.3a2.4 2.4 0 0 1 0 3.4L17 19M9.586 5.586A2 2 0 0 0 8.172 5H3a1 1 0 0 0-1 1v5.172a2 2 0 0 0 .586 1.414L8.29 18.29a2.426 2.426 0 0 0 3.42 0l3.58-3.58a2.426 2.426 0 0 0 0-3.42z" +
@@ -96,3 +97,4 @@ export const Eraser = icon(
 export const FileSpreadsheet = icon(
   "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7zM14 2v4a2 2 0 0 0 2 2h4M8 13h2M14 13h2M8 17h2M14 17h2",
 );
+export const DollarSign = icon("M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6");

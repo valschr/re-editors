@@ -1,7 +1,13 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { createRef } from "preact";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { type CellInput, createWorkbook, type Op, type Workbook } from "../core/index.ts";
+import {
+  type CellInput,
+  createWorkbook,
+  formatValue,
+  type Op,
+  type Workbook,
+} from "../core/index.ts";
 import { Spreadsheet } from "./Spreadsheet.tsx";
 import type { SpreadsheetHandle, SpreadsheetProps } from "./types.ts";
 
@@ -1117,5 +1123,71 @@ describe("agent surface", () => {
     expect(onChange.mock.calls[0]![1]).toEqual(ops);
     void act(() => void wb.undo());
     expect(onChange).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("number formats", () => {
+  const enter = (t: ReturnType<typeof setup>, text: string) => {
+    t.key(text[0]!);
+    type(t.editor()!, text);
+    fireEvent.keyDown(t.editor()!, { key: "Enter" });
+  };
+
+  test("the grid shows the formatted value, the editor and formula bar the raw input", () => {
+    const t = setup([
+      { op: "set", range: "A1", values: [[1234.5, 0.125, 46376]] },
+      { op: "format", range: "A1", numberFormat: "currency", currency: "EUR" },
+      { op: "format", range: "B1", numberFormat: "percent", decimals: 1 },
+      { op: "format", range: "C1", numberFormat: "date" },
+    ]);
+    expect(t.cell(0, 0).textContent).toBe(
+      formatValue(1234.5, { kind: "currency", currency: "EUR" }),
+    );
+    expect(t.cell(0, 0).className).toContain("ss-num");
+    expect(t.cell(0, 1).textContent).toBe(formatValue(0.125, { kind: "percent", decimals: 1 }));
+    expect(t.cell(0, 2).textContent).toBe("2026-12-20");
+    expect(t.cell(0, 2).className).toContain("ss-num");
+    expect(t.bar().value).toBe("1234.5");
+    t.key("F2");
+    expect(t.editor()!.value).toBe("1234.5");
+  });
+
+  test("typing $1,200 stores 1200 with a currency format in one undo step", () => {
+    const t = setup();
+    enter(t, "$1,200");
+    expect(t.input("A1")).toBe(1200);
+    expect(t.wb.read("A1").styles.A1).toEqual({
+      numFmt: { kind: "currency", decimals: 2, currency: "USD" },
+    });
+    expect(t.cell(0, 0).textContent).toBe(formatValue(1200, { kind: "currency" }));
+    expect(t.wb.undo()).toBe(true);
+    expect(t.input("A1")).toBe(null);
+    expect(t.wb.read("A1").styles).toEqual({});
+  });
+
+  test("typing 12% stores 0.12 as percent; a plain number keeps the cell's format", () => {
+    const t = setup();
+    enter(t, "12%");
+    expect(t.input("A1")).toBe(0.12);
+    expect(t.wb.read("A1").styles.A1).toEqual({ numFmt: { kind: "percent", decimals: 0 } });
+    t.key("ArrowUp");
+    enter(t, "0.5");
+    expect(t.input("A1")).toBe(0.5);
+    expect(t.cell(0, 0).textContent).toBe(formatValue(0.5, { kind: "percent" }));
+    t.key("ArrowUp");
+    enter(t, "5.5%");
+    expect(t.input("A1")).toBe(0.055);
+    expect(t.wb.read("A1").styles.A1).toEqual({ numFmt: { kind: "percent", decimals: 0 } });
+  });
+
+  test("Ctrl/Cmd+Shift+1, 4 and 5 set number, currency and percent", () => {
+    const { wb, key } = setup([{ op: "set", range: "A1", values: [[1, 2]] }]);
+    key("ArrowRight", { shiftKey: true });
+    key("%", { ctrlKey: true, shiftKey: true });
+    expect(wb.read("A1:B1").styles.B1).toEqual({ numFmt: { kind: "percent", decimals: 2 } });
+    key("4", { metaKey: true, shiftKey: true });
+    expect(wb.read("A1").styles.A1).toEqual({ numFmt: { kind: "currency", currency: "USD" } });
+    key("!", { ctrlKey: true, shiftKey: true });
+    expect(wb.read("A1").styles.A1).toEqual({ numFmt: { kind: "number" } });
   });
 });

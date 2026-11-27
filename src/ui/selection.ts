@@ -222,6 +222,7 @@ export function moveSel(s: Selection, v: View, dr: number, dc: number, extend: b
 export type KeyAction =
   | { t: "move"; dr: number; dc: number; extend: boolean }
   | { t: "edit"; text?: string }
+  | { t: "numfmt"; kind: "number" | "currency" | "percent" }
   | { t: "clear" | "undo" | "redo" | "bold" | "italic" | "all" | "copy" | "cut" | "paste" };
 
 export interface KeyLike {
@@ -246,6 +247,15 @@ const MOD_KEYS: Record<string, KeyAction["t"]> = {
   x: "cut",
   v: "paste",
   y: "redo",
+};
+
+const NUMFMT_KEYS: Record<string, "number" | "currency" | "percent"> = {
+  "1": "number",
+  "!": "number",
+  "4": "currency",
+  $: "currency",
+  "5": "percent",
+  "%": "percent",
 };
 
 /** Maps a key event on the grid (not editing) to an action; `page` is rows per page. */
@@ -274,6 +284,9 @@ export function keyAction(e: KeyLike, page: number): KeyAction | null {
   if (mod && !e.altKey) {
     const l = k.toLowerCase();
     if (l === "z") return { t: e.shiftKey ? "redo" : "undo" };
+    // Ctrl/Cmd+Shift+1/4/5 (the key may arrive shifted: "!", "$", "%").
+    const kind = e.shiftKey ? NUMFMT_KEYS[l] : undefined;
+    if (kind) return { t: "numfmt", kind };
     const t = MOD_KEYS[l];
     return t ? ({ t } as KeyAction) : null;
   }
