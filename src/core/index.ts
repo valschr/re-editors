@@ -1,6 +1,88 @@
 // Headless core: workbook model, operations, history, filter/sort, CSV.
 // Must not import from ui/ or touch the DOM; it runs in Node for tests.
-// Populated in milestone 2.
 
 /** Library version, kept in sync with package.json. */
 export const VERSION = "0.0.0";
+
+export {
+  createWorkbook,
+  type ApplyResult,
+  type ChangeEvent,
+  type CsvOptions,
+  type FormulaError,
+  type Listener,
+  type ReadOptions,
+  type ReadResult,
+  type Workbook,
+  type WorkbookOptions,
+} from "./workbook.ts";
+export type { RangeRef, SheetRef } from "./fluent.ts";
+export {
+  OP_NAMES,
+  validateOps,
+  type ApplyError,
+  type FilterCriterion,
+  type FilterSpec,
+  type Op,
+  type OpName,
+} from "./ops.ts";
+export {
+  fromSnapshot,
+  toSnapshot,
+  SNAPSHOT_VERSION,
+  type SheetSnapshot,
+  type SnapshotCell,
+  type WorkbookSnapshot,
+} from "./snapshot.ts";
+export {
+  type Cell,
+  type CellInput,
+  type CellStyle,
+  type Computed,
+  type ErrorCode,
+  type ErrorValue,
+  type Filter,
+  type Sheet,
+  type SortSpec,
+  type Tags,
+  type TagColor,
+  type WorkbookState,
+  cellValue,
+  DEFAULT_COL_WIDTH,
+  DEFAULT_COLS,
+  DEFAULT_ROWS,
+  ERROR_CODES,
+  isError,
+  isFormula,
+  isTags,
+  ROW_HEIGHT,
+  TAG_COLORS,
+  tagColor,
+} from "./model.ts";
+export {
+  colToIndex,
+  formatCellAddress,
+  formatQualified,
+  formatRange,
+  indexToCol,
+  parseCellAddress,
+  parseRange,
+  quoteSheetName,
+  type Bounds,
+  type CellAddr,
+  type RangeAddr,
+} from "./address.ts";
+export { formatComputed, formatNumber } from "./format.ts";
+export { computeVisibleRows, matchesFilter } from "./filter.ts";
+export {
+  parseClipboard,
+  parseDelimited,
+  serializeDelimited,
+  sheetToRows,
+  toClipboard,
+  type Delimiter,
+} from "./csv.ts";
+export { inputToEditText, parseTypedInput, splitTags } from "./input.ts";
+export { opsSchema, opsToolSchema } from "./schema.ts";
+export { AGENT_GUIDE } from "./guide.ts";
+export type { CellKey } from "../formula/types.ts";

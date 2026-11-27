@@ -160,6 +160,7 @@ export function cellValue(cell: Cell | undefined): Computed {
   if (!cell) return null;
   const input = cell.input;
   if (isFormula(input)) return cell.value ?? null;
+  if (input === "") return null; // style-only cell
   if (typeof input === "string") return input.startsWith("'") ? input.slice(1) : input;
   if (isTags(input)) return input.tags.join(", ");
   return input;
