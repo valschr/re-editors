@@ -483,6 +483,63 @@ describe("tags", () => {
   });
 });
 
+describe("context menu", () => {
+  const seed: Op[] = [{ op: "set", range: "A1", values: [["H"], [1], [2], [3]] }];
+  const items = () => screen.getAllByRole("menuitem").map((m) => m.textContent);
+  const pick = (name: string) => fireEvent.click(screen.getByRole("menuitem", { name }));
+
+  test("right-clicking a row number selects the row and offers row actions", () => {
+    const { grid, addr, v } = setup(seed);
+    fireEvent.contextMenu(grid.querySelector('.ss-rh[data-r="2"]')!);
+    expect(addr()).toBe("3:3");
+    expect(screen.getByRole("menu", { name: "Rows menu" })).toBeTruthy();
+    expect(items()).toContain("Delete row 3");
+    expect(items()).not.toContain("Delete column A");
+    pick("Delete row 3");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(v("A3")).toBe(3);
+    fireEvent.contextMenu(grid.querySelector('.ss-rh[data-r="1"]')!);
+    pick("Insert row above");
+    expect(v("A2")).toBe(null);
+    expect(v("A3")).toBe(1);
+  });
+
+  test("right-clicking inside a multi-row selection keeps it", () => {
+    const { grid, addr, v } = setup(seed);
+    fireEvent.mouseDown(grid.querySelector('.ss-rh[data-r="1"]')!);
+    fireEvent.mouseDown(grid.querySelector('.ss-rh[data-r="2"]')!, { shiftKey: true });
+    fireEvent.mouseUp(window);
+    fireEvent.contextMenu(grid.querySelector('.ss-rh[data-r="2"]')!);
+    expect(addr()).toBe("2:3");
+    pick("Delete rows 2–3");
+    expect(v("A2")).toBe(3);
+  });
+
+  test("column header menu has column, sort and filter actions", () => {
+    const { wb, grid, addr } = setup(seed);
+    fireEvent.contextMenu(grid.querySelector('.ss-ch[data-c="0"]')!);
+    expect(addr()).toBe("A:A");
+    expect(items()).toEqual(
+      expect.arrayContaining(["Insert column left", "Delete column A", "Sort A Z → A"]),
+    );
+    expect(items()).not.toContain("Delete row 1");
+    pick("Sort A Z → A");
+    expect(wb.activeSheet.sort).toEqual({ col: 0, dir: "desc" });
+  });
+
+  test("cell menu offers rows and columns; Escape closes; read-only disables edits", () => {
+    const { grid, cell, addr } = setup(seed, { readOnly: true });
+    fireEvent.contextMenu(cell(3, 1));
+    expect(addr()).toBe("B4");
+    expect(items()).toEqual(expect.arrayContaining(["Insert row above", "Insert column left"]));
+    expect(screen.getByRole("menuitem", { name: "Delete row 4" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("menuitem", { name: "Copy" })).toHaveProperty("disabled", false);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(grid);
+  });
+});
+
 describe("function autocomplete", () => {
   const names = () => screen.queryAllByRole("option").map((o) => o.textContent);
 

@@ -370,6 +370,10 @@ export function Grid({ c }: { c: Ctl }) {
               const [, col] = hit(e);
               if (col !== null) c.headDown("cols", col, e);
             }}
+            onContextMenu={(e) => {
+              const [, col] = hit(e);
+              if (col !== null) c.contextMenu("cols", 0, col, e);
+            }}
             onMouseOver={(e) => c.over(null, hit(e)[1])}
           >
             {heads}
@@ -383,6 +387,10 @@ export function Grid({ c }: { c: Ctl }) {
               const [row] = hit(e);
               if (row !== null) c.headDown("rows", row, e);
             }}
+            onContextMenu={(e) => {
+              const [row] = hit(e);
+              if (row !== null) c.contextMenu("rows", row, 0, e);
+            }}
             onMouseOver={(e) => c.over(hit(e)[0], null)}
           >
             {gutter}
@@ -393,6 +401,11 @@ export function Grid({ c }: { c: Ctl }) {
             onMouseDown={(e) => {
               const [row, col] = hit(e);
               if (row !== null && col !== null) c.cellDown(row, col, e);
+            }}
+            onContextMenu={(e) => {
+              const [row, col] = hit(e);
+              if (row !== null && col !== null && !(e.target as Element).closest(".ss-editor"))
+                c.contextMenu("cells", row, col, e);
             }}
             onMouseOver={(e) => {
               if (c.drag) c.over(...hit(e));

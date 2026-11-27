@@ -20,8 +20,10 @@ import {
   type Workbook,
 } from "../core/index.ts";
 import { type Clip, copyRange, pasteOps, readClipboard, writeClipboard } from "./clipboard.ts";
+import { type ContextKind, ContextMenu } from "./ContextMenu.tsx";
 import { FilterChips } from "./FilterChips.tsx";
 import { FilterMenu } from "./FilterMenu.tsx";
+import { pointAnchor } from "./popover.tsx";
 import { FormulaBar } from "./FormulaBar.tsx";
 import { Grid } from "./Grid.tsx";
 import {
@@ -114,6 +116,8 @@ export class Ctl implements UiController {
   edit: Edit | null = null;
   clip: Clip | null = null;
   menu: { col: number; anchor: DOMRect } | null = null;
+  /** Open right-click menu. */
+  ctx: { kind: ContextKind; x: number; y: number } | null = null;
   gridEl: HTMLElement | null = null;
   cellInput: HTMLInputElement | null = null;
   barInput: HTMLInputElement | null = null;
@@ -505,6 +509,35 @@ export class Ctl implements UiController {
     this.focusGrid();
   }
 
+  /**
+   * Right-click on a cell or header: selects it unless it is already part of
+   * the selection (so a selected block keeps its size), then opens the menu.
+   */
+  contextMenu(kind: ContextKind, row: number, col: number, ev: MouseEvent): void {
+    ev.preventDefault();
+    if (this.edit) this.commit();
+    const s = this.syncSel();
+    const v = this.view();
+    const b = displayBounds(s, v);
+    const d = toDisplay(v, row);
+    const inRows = !!b && d >= b.r1 && d <= b.r2;
+    const inCols = !!b && col >= b.c1 && col <= b.c2;
+    const m = s.mode ?? "cells";
+    const keep =
+      kind === "rows"
+        ? (m === "rows" || m === "all") && inRows
+        : kind === "cols"
+          ? (m === "cols" || m === "all") && inCols
+          : inRows && inCols;
+    if (!keep) {
+      const top = Math.max(0, toStored(v, 0));
+      const p = kind === "cols" ? { row: top, col } : { row, col: kind === "rows" ? 0 : col };
+      this.setSel(kind === "cells" ? single(row, col) : { anchor: p, focus: { ...p }, mode: kind });
+    }
+    this.ctx = { kind, x: ev.clientX, y: ev.clientY };
+    this.update();
+  }
+
   headDown(kind: "cols" | "rows", i: number, ev: MouseEvent): void {
     if (ev.button !== 0) return;
     ev.preventDefault();
@@ -733,6 +766,18 @@ export function Spreadsheet(props: SpreadsheetProps & { ref?: Ref<SpreadsheetHan
       <FilterChips {...cp} />
       <Grid c={c} />
       {props.tabs !== false && <TabBar {...cp} />}
+      {c.ctx && (
+        <ContextMenu
+          c={c}
+          kind={c.ctx.kind}
+          anchor={pointAnchor(c.ctx.x, c.ctx.y)}
+          onClose={() => {
+            c.ctx = null;
+            c.update();
+            c.focusGrid();
+          }}
+        />
+      )}
       {menu && (
         <FilterMenu
           {...cp}

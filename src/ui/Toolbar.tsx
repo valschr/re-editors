@@ -19,22 +19,20 @@ import {
   ArrowUp,
   ArrowUpDown,
   Bold,
-  Columns3,
   Download,
   Eraser,
   Filter,
   Italic,
   MoreHorizontal,
   Redo2,
-  Rows3,
   Strikethrough,
   Tags,
-  Trash2,
   Undo2,
   Upload,
   X,
 } from "./icons.tsx";
-import { Menu, MenuItem, MenuSeparator, selectionBounds } from "./popover.tsx";
+import { RowColItems } from "./ContextMenu.tsx";
+import { Menu, MenuItem, MenuSeparator } from "./popover.tsx";
 import { selBounds, selRanges, selRows, viewOf } from "./selection.ts";
 import type { ChromeProps, UiController } from "./types.ts";
 
@@ -149,11 +147,6 @@ export function Toolbar({ ui }: ChromeProps) {
   const col = active.col;
   const letter = indexToCol(col);
   const style: CellStyle = wb.getCell(sheet.name, active.row, col)?.style ?? {};
-  const b = selectionBounds(ui);
-  // In a filtered or sorted view, row edits act on the active cell's stored row.
-  const rb = wb.visibleRows() ? { r1: active.row, r2: active.row } : b;
-  const nRows = rb.r2 - rb.r1 + 1;
-  const nCols = b.c2 - b.c1 + 1;
   const sorted = sheet.sort?.col === col ? sheet.sort.dir : undefined;
   const filtered = sheet.filters.some((f) => f.col === col);
 
@@ -194,10 +187,6 @@ export function Toolbar({ ui }: ChromeProps) {
     if (file) run(csvOps(ui, await file.text()));
     ui.focusGrid();
   };
-
-  const rowsBlocked = readOnly || b.whole === "cols" || b.whole === "all";
-  const colsBlocked = readOnly || b.whole === "rows" || b.whole === "all";
-  const s = (n: number) => (n > 1 ? `${n} ` : "");
 
   return (
     <div class="ss-toolbar" role="toolbar" aria-label="Spreadsheet toolbar">
@@ -318,47 +307,7 @@ export function Toolbar({ ui }: ChromeProps) {
           label="More actions"
           onClose={(why) => (why === "escape" ? done() : setMenu(null))}
         >
-          <MenuItem
-            label={`Insert ${s(nRows)}row${nRows > 1 ? "s" : ""} above`}
-            icon={<Rows3 />}
-            disabled={rowsBlocked}
-            onSelect={act([{ op: "insertRows", at: rb.r1 + 1, count: nRows }])}
-          />
-          <MenuItem
-            label={`Insert ${s(nRows)}row${nRows > 1 ? "s" : ""} below`}
-            icon={<Rows3 />}
-            disabled={rowsBlocked}
-            onSelect={act([{ op: "insertRows", at: rb.r2 + 2, count: nRows }])}
-          />
-          <MenuItem
-            label={nRows > 1 ? `Delete rows ${rb.r1 + 1}–${rb.r2 + 1}` : `Delete row ${rb.r1 + 1}`}
-            icon={<Trash2 />}
-            disabled={rowsBlocked}
-            onSelect={act([{ op: "deleteRows", at: rb.r1 + 1, count: nRows }])}
-          />
-          <MenuSeparator />
-          <MenuItem
-            label={`Insert ${s(nCols)}column${nCols > 1 ? "s" : ""} left`}
-            icon={<Columns3 />}
-            disabled={colsBlocked}
-            onSelect={act([{ op: "insertCols", at: indexToCol(b.c1), count: nCols }])}
-          />
-          <MenuItem
-            label={`Insert ${s(nCols)}column${nCols > 1 ? "s" : ""} right`}
-            icon={<Columns3 />}
-            disabled={colsBlocked}
-            onSelect={act([{ op: "insertCols", at: indexToCol(b.c2 + 1), count: nCols }])}
-          />
-          <MenuItem
-            label={
-              nCols > 1
-                ? `Delete columns ${indexToCol(b.c1)}–${indexToCol(b.c2)}`
-                : `Delete column ${indexToCol(b.c1)}`
-            }
-            icon={<Trash2 />}
-            disabled={colsBlocked}
-            onSelect={act([{ op: "deleteCols", at: indexToCol(b.c1), count: nCols }])}
-          />
+          <RowColItems ui={ui} act={act} rows cols />
           <MenuSeparator />
           <MenuItem
             label="Clear selected cells"
