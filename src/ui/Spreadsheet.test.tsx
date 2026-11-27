@@ -1,9 +1,546 @@
-import { render, screen } from "@testing-library/preact";
-import { expect, test } from "vite-plus/test";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { createRef } from "preact";
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { type CellInput, createWorkbook, type Op, type Workbook } from "../core/index.ts";
 import { Spreadsheet } from "./Spreadsheet.tsx";
+import type { SpreadsheetHandle, SpreadsheetProps } from "./types.ts";
 
-test("renders a grid with the requested height", () => {
-  render(<Spreadsheet height={300} />);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+function setup(seed: Op[] = [], props: SpreadsheetProps = {}) {
+  const wb = createWorkbook();
+  if (seed.length) expect(wb.apply(seed).ok).toBe(true);
+  const ref = createRef<SpreadsheetHandle>();
+  const view = render(<Spreadsheet workbook={wb} ref={ref} {...props} />);
   const grid = screen.getByRole("grid");
-  expect(grid.style.height).toBe("300px");
+  void act(() => grid.focus());
+  return { wb, ref, grid, view, ...helpers(wb, grid) };
+}
+
+function helpers(wb: Workbook, grid: HTMLElement) {
+  return {
+    key: (key: string, o: Partial<KeyboardEventInit> = {}) =>
+      fireEvent.keyDown(grid, { key, ...o }),
+    cell: (row: number, col: number) =>
+      grid.querySelector(`.ss-row[data-r="${row}"] [data-c="${col}"]`) as HTMLElement,
+    addr: () => (screen.getByLabelText("Cell address") as HTMLInputElement).value,
+    bar: () => screen.getByLabelText("Cell contents") as HTMLInputElement,
+    editor: () => screen.queryByLabelText("Edit cell") as HTMLInputElement | null,
+    v: (a: string) => wb.read(a).values[0]![0],
+    input: (a: string): CellInput => wb.read(a).inputs[0]![0]!,
+  };
+}
+
+const type = (el: HTMLInputElement, value: string) => fireEvent.input(el, { target: { value } });
+
+/** Dispatches a clipboard event with a DataTransfer stub; returns the data written. */
+function clip(target: HTMLElement, kind: "copy" | "cut" | "paste", text = "") {
+  const data = new Map<string, string>([["text/plain", text]]);
+  const ev = new Event(kind, { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, "clipboardData", {
+    value: {
+      getData: (t: string) => data.get(t) ?? "",
+      setData: (t: string, v: string) => data.set(t, v),
+    },
+  });
+  void act(() => void target.dispatchEvent(ev));
+  return data.get("text/plain");
+}
+
+describe("rendering", () => {
+  test("height, roles and value types", () => {
+    const { view, cell, grid } = setup(
+      [
+        {
+          op: "set",
+          range: "A1",
+          values: [["text", 12.5, true, "=1/0", { tags: ["paid", "open"] }]],
+        },
+        { op: "format", range: "A1", bold: true, italic: true, strike: true },
+      ],
+      { height: 300 },
+    );
+    expect((view.container.firstElementChild as HTMLElement).style.height).toBe("300px");
+    expect(grid.getAttribute("aria-activedescendant")).toBe(cell(0, 0).id);
+    expect(cell(0, 0).className).toBe("ss-cell ss-b ss-i ss-s");
+    expect(cell(0, 1).className).toContain("ss-num");
+    expect(cell(0, 1).textContent).toBe("12.5");
+    expect(cell(0, 2).className).toContain("ss-bool");
+    expect(cell(0, 2).textContent).toBe("TRUE");
+    expect(cell(0, 3).className).toContain("ss-err");
+    expect(cell(0, 3).textContent).toBe("#DIV/0!");
+    const pills = cell(0, 4).querySelectorAll(".ss-tag");
+    expect([...pills].map((p) => p.textContent)).toEqual(["paid", "open"]);
+    expect(pills[0]!.className).toMatch(/ss-tag-(gray|red|orange|yellow|green|teal|blue|purple)/);
+    expect(cell(0, 0).getAttribute("aria-colindex")).toBe("2");
+    expect(cell(0, 0).parentElement!.getAttribute("aria-rowindex")).toBe("2");
+    expect(cell(0, 1).style.left).toBe("120px");
+    expect(cell(0, 1).style.width).toBe("120px");
+  });
+
+  test("a 50,000 x 50 sheet renders only the visible window", () => {
+    const { grid } = setup([{ op: "set", range: "AX50000", values: [["end"]] }]);
+    expect(grid.getAttribute("aria-rowcount")).toBe("50001");
+    expect(grid.querySelectorAll(".ss-row").length).toBeLessThan(60);
+    expect(grid.querySelectorAll(".ss-cell").length).toBeLessThan(1000);
+    // Scroll to the middle: the window follows.
+    grid.scrollTop = 28 * 25_000;
+    grid.scrollLeft = 120 * 30;
+    fireEvent.scroll(grid);
+    expect(grid.querySelector('.ss-row[data-r="25005"] [data-c="32"]')).not.toBeNull();
+    expect(grid.querySelector('.ss-row[data-r="0"]')).toBeNull();
+    expect(grid.querySelectorAll(".ss-row").length).toBeLessThan(60);
+  });
+
+  test("filtered views show stored row numbers and skip hidden rows", () => {
+    const { key, addr, grid } = setup([
+      { op: "set", range: "A1", values: [["H"], ["a"], ["b"], ["a"]] },
+      { op: "filter", column: "A", equals: "a" },
+    ]);
+    const nums = [...grid.querySelectorAll(".ss-rh")].map((e) => e.textContent);
+    expect(nums).toEqual(["1", "2", "4"]);
+    key("ArrowDown");
+    key("ArrowDown");
+    expect(addr()).toBe("A4");
+  });
+
+  test("only changed rows re-render", () => {
+    const { wb, cell } = setup([{ op: "set", range: "A1", values: [["x"], ["y"]] }]);
+    const before = cell(1, 0);
+    before.dataset.mark = "1";
+    void act(() => void wb.apply([{ op: "set", range: "A1", values: [["z"]] }]));
+    expect(cell(0, 0).textContent).toBe("z");
+    expect(cell(1, 0)).toBe(before);
+  });
+});
+
+describe("keyboard (editing table)", () => {
+  test("arrows move, Shift extends; Tab and Enter move, Shift reverses", () => {
+    const { key, addr } = setup();
+    key("ArrowRight");
+    key("ArrowDown");
+    expect(addr()).toBe("B2");
+    key("ArrowRight", { shiftKey: true });
+    key("ArrowDown", { shiftKey: true });
+    expect(addr()).toBe("B2:C3");
+    key("ArrowLeft");
+    expect(addr()).toBe("A2");
+    key("Tab");
+    expect(addr()).toBe("B2");
+    key("Tab", { shiftKey: true });
+    expect(addr()).toBe("A2");
+    key("Enter");
+    expect(addr()).toBe("A3");
+    key("Enter", { shiftKey: true });
+    expect(addr()).toBe("A2");
+    key("ArrowUp");
+    key("ArrowUp");
+    expect(addr()).toBe("A1");
+  });
+
+  test("typing replaces the content; Enter commits and moves down", () => {
+    const { key, editor, v, addr } = setup([{ op: "set", range: "A1", values: [["old"]] }]);
+    key("4");
+    expect(editor()!.value).toBe("4");
+    type(editor()!, "42");
+    fireEvent.keyDown(editor()!, { key: "Enter" });
+    expect(editor()).toBeNull();
+    expect(v("A1")).toBe(42);
+    expect(addr()).toBe("A2");
+  });
+
+  test("Tab commits and moves right; typed arrows commit too", () => {
+    const { key, editor, v, addr } = setup();
+    key("a");
+    fireEvent.keyDown(editor()!, { key: "Tab" });
+    expect(v("A1")).toBe("a");
+    expect(addr()).toBe("B1");
+    key("b");
+    fireEvent.keyDown(editor()!, { key: "ArrowDown" });
+    expect(v("B1")).toBe("b");
+    expect(addr()).toBe("B2");
+  });
+
+  test("F2 and double-click edit the existing content; Escape cancels", () => {
+    const { key, editor, v, cell } = setup([{ op: "set", range: "A1", values: [["=1+1"]] }]);
+    key("F2");
+    expect(editor()!.value).toBe("=1+1");
+    type(editor()!, "=5");
+    fireEvent.keyDown(editor()!, { key: "Escape" });
+    expect(editor()).toBeNull();
+    expect(v("A1")).toBe(2);
+    fireEvent.dblClick(cell(0, 0));
+    expect(editor()!.value).toBe("=1+1");
+    // Arrow keys move the caret in F2 mode instead of committing.
+    fireEvent.keyDown(editor()!, { key: "ArrowLeft" });
+    expect(editor()).not.toBeNull();
+  });
+
+  test("Delete and Backspace clear the selected range in one undo step", () => {
+    const { wb, key, v } = setup([
+      {
+        op: "set",
+        range: "A1",
+        values: [
+          [1, 2],
+          [3, 4],
+        ],
+      },
+    ]);
+    key("ArrowRight", { shiftKey: true });
+    key("ArrowDown", { shiftKey: true });
+    const spy = vi.spyOn(wb, "apply");
+    key("Delete");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(wb.read("A1:B2").values).toEqual([
+      [null, null],
+      [null, null],
+    ]);
+    wb.undo();
+    expect(v("B2")).toBe(4);
+    key("Backspace");
+    expect(v("B2")).toBe(null);
+  });
+
+  test("Ctrl/Cmd+Z undoes, Shift+Z and Y redo", () => {
+    const { key, v } = setup();
+    key("x");
+    fireEvent.keyDown(screen.getByLabelText("Edit cell"), { key: "Enter" });
+    expect(v("A1")).toBe("x");
+    key("z", { ctrlKey: true });
+    expect(v("A1")).toBe(null);
+    key("z", { metaKey: true, shiftKey: true });
+    expect(v("A1")).toBe("x");
+    key("z", { metaKey: true });
+    key("y", { ctrlKey: true });
+    expect(v("A1")).toBe("x");
+  });
+
+  test("Ctrl/Cmd+B and I toggle bold and italic on the selection", () => {
+    const { wb, key } = setup([{ op: "set", range: "A1", values: [[1, 2]] }]);
+    key("ArrowRight", { shiftKey: true });
+    key("b", { ctrlKey: true });
+    expect(wb.read("A1:B1").styles).toEqual({ A1: { bold: true }, B1: { bold: true } });
+    key("b", { metaKey: true });
+    expect(wb.read("A1:B1").styles).toEqual({});
+    key("i", { metaKey: true });
+    expect(wb.read("A1").styles.A1).toEqual({ italic: true });
+  });
+
+  test("Ctrl/Cmd+A selects all", () => {
+    const { key, addr } = setup();
+    key("a", { metaKey: true });
+    expect(addr()).toBe("A:Z");
+  });
+});
+
+describe("mouse", () => {
+  test("click-drag and Shift+click select ranges", () => {
+    const { cell, addr } = setup();
+    fireEvent.mouseDown(cell(0, 0));
+    fireEvent.mouseOver(cell(2, 1));
+    fireEvent.mouseUp(window);
+    expect(addr()).toBe("A1:B3");
+    fireEvent.mouseOver(cell(4, 4));
+    expect(addr()).toBe("A1:B3");
+    fireEvent.mouseDown(cell(1, 2), { shiftKey: true });
+    expect(addr()).toBe("A1:C2");
+    expect(document.querySelector(".ss-sel")).not.toBeNull();
+  });
+
+  test("header clicks select columns and rows; the corner selects all", () => {
+    const { grid, addr } = setup();
+    const head = (c: number) => grid.querySelector(`.ss-ch[data-c="${c}"]`)!;
+    const gutter = (r: number) => grid.querySelector(`.ss-rh[data-r="${r}"]`)!;
+    fireEvent.mouseDown(head(1));
+    expect(addr()).toBe("B:B");
+    expect(head(1).className).toContain("ss-hsel");
+    fireEvent.mouseDown(head(3), { shiftKey: true });
+    expect(addr()).toBe("B:D");
+    fireEvent.mouseDown(gutter(2));
+    expect(addr()).toBe("3:3");
+    fireEvent.mouseOver(gutter(4));
+    expect(addr()).toBe("3:5");
+    fireEvent.mouseUp(window);
+    fireEvent.mouseDown(grid.querySelector(".ss-corner")!);
+    expect(addr()).toBe("A:Z");
+  });
+
+  test("dragging a column border resizes with one setColWidth op", () => {
+    const { wb, grid } = setup();
+    const spy = vi.spyOn(wb, "apply");
+    const handle = grid.querySelector('.ss-ch[data-c="1"] .ss-resize')!;
+    fireEvent.pointerDown(handle, { clientX: 200 });
+    fireEvent.pointerMove(window, { clientX: 230 });
+    expect((grid.querySelector('.ss-ch[data-c="1"]') as HTMLElement).style.width).toBe("150px");
+    fireEvent.pointerMove(window, { clientX: 260 });
+    fireEvent.pointerUp(window);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]![0]).toEqual([
+      { op: "setColWidth", tab: "Sheet1", col: "B", width: 180 },
+    ]);
+    expect(wb.activeSheet.colWidths[1]).toBe(180);
+    expect((grid.querySelector('.ss-ch[data-c="2"]') as HTMLElement).style.left).toBe("300px");
+  });
+
+  test("the header dropdown opens the filter menu", () => {
+    setup([{ op: "set", range: "B1", values: [["h"], ["x"]] }]);
+    fireEvent.click(screen.getByRole("button", { name: "Filter and sort column B" }));
+    expect(screen.getByRole("radiogroup", { name: "Filter type" })).toBeTruthy();
+  });
+});
+
+describe("clipboard", () => {
+  test("copy writes TSV of the selection", () => {
+    const { grid, key } = setup([
+      {
+        op: "set",
+        range: "A1",
+        values: [
+          ["a", 1],
+          [true, "=B1*2"],
+        ],
+      },
+    ]);
+    key("ArrowRight", { shiftKey: true });
+    key("ArrowDown", { shiftKey: true });
+    expect(clip(grid, "copy")).toBe("a\t1\nTRUE\t2");
+  });
+
+  test("internal paste keeps styles and shifts relative references", () => {
+    const { grid, key, input, wb } = setup([
+      { op: "set", range: "A1", values: [[1, "=A1*2"]] },
+      { op: "format", range: "B1", bold: true },
+    ]);
+    key("ArrowRight");
+    const text = clip(grid, "copy")!;
+    key("ArrowDown");
+    key("ArrowDown");
+    clip(grid, "paste", text);
+    expect(input("B3")).toBe("=A3*2");
+    expect(wb.read("B3").styles.B3).toEqual({ bold: true });
+  });
+
+  test("cut clears the source; paste moves it without shifting", () => {
+    const { grid, key, input } = setup([{ op: "set", range: "A1", values: [[1, "=A1*2"]] }]);
+    key("ArrowRight");
+    const text = clip(grid, "cut")!;
+    expect(input("B1")).toBe(null);
+    key("ArrowDown");
+    clip(grid, "paste", text);
+    expect(input("B2")).toBe("=A1*2");
+  });
+
+  test("external TSV from Excel or Sheets lands typed at the active cell", () => {
+    const { grid, key, wb, addr } = setup();
+    key("ArrowRight");
+    key("ArrowDown");
+    clip(grid, "paste", "Item\tCost\r\nRent\t1200\r\nPaid\tTRUE\r\n");
+    expect(wb.read("B2:C4").values).toEqual([
+      ["Item", "Cost"],
+      ["Rent", 1200],
+      ["Paid", true],
+    ]);
+    expect(addr()).toBe("B2:C4");
+  });
+
+  test("keyboard shortcuts fall back to navigator.clipboard", async () => {
+    const writeText = vi.fn(async (_t: string) => {});
+    const readText = vi.fn(async () => "9");
+    vi.stubGlobal("navigator", { clipboard: { writeText, readText } });
+    const { key, v } = setup([{ op: "set", range: "A1", values: [[5]] }]);
+    key("c", { ctrlKey: true });
+    await act(() => new Promise((r) => setTimeout(r, 5)));
+    expect(writeText).toHaveBeenCalledWith("5");
+    key("ArrowDown");
+    key("v", { metaKey: true });
+    await act(() => new Promise((r) => setTimeout(r, 5)));
+    expect(v("A2")).toBe(9);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("formula bar", () => {
+  test("shows the active cell's input and edits it", () => {
+    const { key, bar, v, addr, grid } = setup([{ op: "set", range: "A1", values: [["=2*3"]] }]);
+    expect(bar().value).toBe("=2*3");
+    fireEvent.focus(bar());
+    type(bar(), "=2*4");
+    expect((screen.getByLabelText("Edit cell") as HTMLInputElement).value).toBe("=2*4");
+    fireEvent.keyDown(bar(), { key: "Enter" });
+    expect(v("A1")).toBe(8);
+    expect(addr()).toBe("A2");
+    expect(document.activeElement).toBe(grid);
+    key("ArrowUp");
+    fireEvent.focus(bar());
+    type(bar(), "nope");
+    fireEvent.keyDown(bar(), { key: "Escape" });
+    expect(v("A1")).toBe(8);
+  });
+
+  test("the address box jumps to a cell or another tab", () => {
+    const { addr, wb } = setup([
+      { op: "addTab", name: "Budget" },
+      { op: "addTab", name: "Other" },
+    ]);
+    const box = screen.getByLabelText("Cell address") as HTMLInputElement;
+    fireEvent.focus(box);
+    type(box, "c5");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(addr()).toBe("C5");
+    type(box, "Budget!B2:C3");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(wb.activeSheet.name).toBe("Budget");
+    expect(addr()).toBe("B2:C3");
+    type(box, "nonsense!!");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(wb.activeSheet.name).toBe("Budget");
+  });
+
+  test("clicking cells while editing a formula inserts references", () => {
+    const { key, cell, editor, input, grid } = setup([
+      { op: "set", range: "A1", values: [[1], [2], [3]] },
+    ]);
+    key("ArrowRight");
+    key("=");
+    type(editor()!, "=SUM(");
+    fireEvent.mouseDown(cell(0, 0));
+    fireEvent.mouseOver(cell(2, 0));
+    fireEvent.mouseUp(window);
+    expect(editor()!.value).toBe("=SUM(A1:A3");
+    expect(grid.querySelectorAll(".ss-refbox").length).toBe(1);
+    expect(grid.querySelector(".ss-mirror .ss-ref0")!.textContent).toBe("A1:A3");
+    type(editor()!, "=SUM(A1:A3)");
+    fireEvent.keyDown(editor()!, { key: "Enter" });
+    expect(input("B1")).toBe("=SUM(A1:A3)");
+  });
+
+  test("clicking a cell while editing plain text commits and selects it", () => {
+    const { key, cell, editor, v, addr } = setup();
+    key("h");
+    fireEvent.mouseDown(cell(3, 2));
+    expect(editor()).toBeNull();
+    expect(v("A1")).toBe("h");
+    expect(addr()).toBe("C4");
+  });
+});
+
+describe("tags", () => {
+  const seed: Op[] = [
+    {
+      op: "set",
+      range: "A1",
+      values: [["Status"], [{ tags: ["paid"] }], [{ tags: ["open", "urgent"] }]],
+    },
+  ];
+
+  test("tag cells edit as comma-separated text", () => {
+    const { key, editor, input } = setup(seed);
+    key("ArrowDown");
+    key("F2");
+    expect(editor()!.value).toBe("paid");
+    type(editor()!, "paid, late");
+    fireEvent.keyDown(editor()!, { key: "Enter" });
+    expect(input("A2")).toEqual({ tags: ["paid", "late"] });
+  });
+
+  test("an empty cell in a tag column suggests the column's tags", () => {
+    const { key, editor, input } = setup(seed);
+    key("ArrowDown");
+    key("ArrowDown");
+    key("ArrowDown");
+    key("u");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["urgent"]);
+    fireEvent.keyDown(editor()!, { key: "Enter" });
+    expect(editor()!.value).toBe("urgent, ");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["paid", "open"]);
+    fireEvent.mouseDown(screen.getByRole("option", { name: "open" }));
+    expect(editor()!.value).toBe("urgent, open, ");
+    fireEvent.keyDown(editor()!, { key: "Enter" });
+    expect(input("A4")).toEqual({ tags: ["urgent", "open"] });
+  });
+});
+
+describe("readOnly", () => {
+  test("blocks editing, clearing, pasting and resizing", () => {
+    const { key, editor, v, grid, bar, ref } = setup([{ op: "set", range: "A1", values: [[1]] }], {
+      readOnly: true,
+    });
+    key("x");
+    key("F2");
+    expect(editor()).toBeNull();
+    key("Delete");
+    clip(grid, "paste", "5");
+    key("b", { ctrlKey: true });
+    expect(v("A1")).toBe(1);
+    expect(bar().readOnly).toBe(true);
+    expect(grid.querySelector(".ss-resize")).toBeNull();
+    expect(clip(grid, "cut")).toBe("1");
+    expect(v("A1")).toBe(1);
+    // The agent surface still works.
+    expect(ref.current!.apply({ op: "set", range: "A1", values: [[2]] }).ok).toBe(true);
+    expect(v("A1")).toBe(2);
+  });
+});
+
+describe("agent surface", () => {
+  test("ref handle applies the plan's example and reads it back", () => {
+    const ref = createRef<SpreadsheetHandle>();
+    render(<Spreadsheet ref={ref} />);
+    let res: unknown;
+    void act(() => {
+      res = ref.current!.apply([
+        { op: "addTab", name: "Budget" },
+        {
+          op: "set",
+          range: "A1",
+          values: [
+            ["Item", "Cost", "Status"],
+            ["Rent", 1200, { tags: ["paid"] }],
+            ["Food", 450, { tags: ["open", "urgent"] }],
+          ],
+        },
+        { op: "set", range: "B4", values: [["=SUM(B2:B3)"]] },
+        { op: "format", range: "A1:C1", bold: true },
+        { op: "filter", column: "C", hasTag: "open" },
+      ]);
+    });
+    expect(res).toMatchObject({ ok: true });
+    expect(ref.current!.read("Budget!A1:C4").values).toEqual([
+      ["Item", "Cost", "Status"],
+      ["Rent", 1200, "paid"],
+      ["Food", 450, "open, urgent"],
+      [null, 1650, null],
+    ]);
+    // The grid shows the Budget tab filtered: header row and Food.
+    const grid = screen.getByRole("grid");
+    expect([...grid.querySelectorAll(".ss-rh")].map((e) => e.textContent)).toEqual(["1", "3"]);
+    expect(ref.current!.workbook.activeSheet.name).toBe("Budget");
+    void act(() => ref.current!.select("B3"));
+    expect((screen.getByLabelText("Cell address") as HTMLInputElement).value).toBe("B3");
+    expect(ref.current!.undo()).toBe(true);
+    expect(ref.current!.redo()).toBe(true);
+    expect(ref.current!.snapshot().sheets.map((s) => s.name)).toEqual(["Sheet1", "Budget"]);
+  });
+
+  test("onChange gets a snapshot and the ops once per batch, only when given", () => {
+    const wb = createWorkbook();
+    const snap = vi.spyOn(wb, "snapshot");
+    const { unmount } = render(<Spreadsheet workbook={wb} />);
+    void act(() => void wb.apply([{ op: "set", range: "A1", values: [[1]] }]));
+    expect(snap).not.toHaveBeenCalled();
+    unmount();
+    const onChange = vi.fn();
+    render(<Spreadsheet workbook={wb} onChange={onChange} />);
+    const ops: Op[] = [{ op: "set", range: "A1", values: [[2], [3]] }];
+    void act(() => void wb.apply(ops));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0]![0].sheets[0].cells).toEqual({ A1: 2, A2: 3 });
+    expect(onChange.mock.calls[0]![1]).toEqual(ops);
+    void act(() => void wb.undo());
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
 });

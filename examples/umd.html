@@ -2,14 +2,101 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>resheet UMD demo</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        font-family: system-ui, sans-serif;
+        background: #fafafa;
+        color: #0a0a0a;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 18px;
+      }
+      p {
+        margin: 0 0 12px;
+        color: #525252;
+        font-size: 13px;
+      }
+      button {
+        font: inherit;
+        font-size: 13px;
+        padding: 6px 12px;
+        border: 1px solid #d4d4d4;
+        border-radius: 6px;
+        background: #fff;
+        cursor: pointer;
+      }
+      pre {
+        max-height: 200px;
+        overflow: auto;
+        padding: 8px;
+        border: 1px solid #e5e5e5;
+        border-radius: 6px;
+        background: #fff;
+        font-size: 12px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin: 12px 0;
+      }
+    </style>
   </head>
   <body>
-    <!-- Run `vp run build` first. Opens from file:// with no other scripts. -->
+    <!--
+      Run `vp run build` first. Opens from file:// with only the UMD file loaded.
+      `vp run artifact` inlines that file into this page as dist/artifact.html.
+    -->
+    <h1>resheet</h1>
+    <p>Single-file demo: one script, no network. The buttons run an "agent script".</p>
     <div id="app"></div>
+    <div class="row">
+      <button id="agent">Run agent script</button>
+      <button id="undo">Undo</button>
+      <button id="snapshot">Snapshot</button>
+    </div>
+    <pre id="out"></pre>
     <script src="../dist/resheet.umd.js"></script>
     <script>
-      Resheet.mount(document.getElementById("app"), { height: 480 });
+      // Seed: the example batch from the plan (Agent interface).
+      const workbook = Resheet.createWorkbook();
+      workbook.apply([
+        { op: "addTab", name: "Budget" },
+        {
+          op: "set",
+          range: "A1",
+          values: [
+            ["Item", "Cost", "Status"],
+            ["Rent", 1200, { tags: ["paid"] }],
+            ["Food", 450, { tags: ["open", "urgent"] }],
+          ],
+        },
+        { op: "set", range: "B4", values: [["=SUM(B2:B3)"]] },
+        { op: "format", range: "A1:C1", bold: true },
+        { op: "filter", column: "C", hasTag: "open" },
+      ]);
+      const sheet = Resheet.mount(document.getElementById("app"), { workbook, height: 360 });
+      const out = document.getElementById("out");
+      const show = (value) => (out.textContent = JSON.stringify(value, null, 2));
+
+      // An agent drives the mounted sheet through the handle mount() returns.
+      document.getElementById("agent").onclick = () => {
+        const result = sheet.apply([
+          { op: "clearFilter", tab: "Budget" },
+          { op: "insertRows", tab: "Budget", at: 3 },
+          { op: "set", range: "Budget!A3:C3", values: [["Power", 80, { tags: ["open"] }]] },
+          { op: "set", range: "Budget!D1:D2", values: [["Share"], ["=B2/B5"]] },
+          { op: "sort", tab: "Budget", column: "A", dir: "asc" },
+        ]);
+        show({ result, read: sheet.read("Budget!A1:D5") });
+      };
+      document.getElementById("undo").onclick = () => show({ undone: sheet.undo() });
+      document.getElementById("snapshot").onclick = () => show(sheet.snapshot());
+      show(sheet.read("Budget!A1:C4"));
     </script>
   </body>
 </html>

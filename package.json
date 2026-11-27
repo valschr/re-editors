@@ -4,7 +4,8 @@
   "description": "Agent-first spreadsheet component for Preact: JSON operations, A1 addressing, Excel-style formulas.",
   "license": "MIT",
   "files": [
-    "dist"
+    "dist",
+    "!dist/artifact.html"
   ],
   "type": "module",
   "sideEffects": [
@@ -21,6 +22,10 @@
       "types": "./dist/core.d.ts",
       "import": "./dist/core.js"
     },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js"
+    },
     "./styles.css": "./dist/styles.css",
     "./package.json": "./package.json"
   },
@@ -35,18 +40,34 @@
     "size": "vpx scripts/size.ts",
     "prepublishOnly": "vp run build",
     "prepare": "vp config",
-    "smoke:umd": "vpx scripts/umd-smoke.ts"
+    "smoke:umd": "vpx scripts/umd-smoke.ts",
+    "pack:check": "vpx scripts/pack-check.ts",
+    "artifact": "vpx scripts/artifact-page.ts",
+    "readme:guide": "vpx scripts/readme-guide.ts"
   },
   "devDependencies": {
     "@testing-library/preact": "^3.2.6",
     "@types/node": "^26.6.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "happy-dom": "^21.0.4",
     "preact": "^11.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "preact": "^11.0.0"
+    "preact": "^11.0.0",
+    "react": ">=18.0.0"
+  },
+  "peerDependenciesMeta": {
+    "preact": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
   },
   "devEngines": {
     "packageManager": {

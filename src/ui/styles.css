@@ -1,4 +1,5 @@
-/* resheet styles. Reads shadcn CSS variables with built-in fallbacks. */
+/* resheet styles. Reads shadcn CSS variables with built-in fallbacks.
+   Dark mode follows a `.dark` ancestor or prefers-color-scheme. */
 .ss-root {
   --ss-background: var(--background, #ffffff);
   --ss-foreground: var(--foreground, #0a0a0a);
@@ -21,8 +22,383 @@
   font-family: var(--font-sans, "Geist", "Inter", system-ui, sans-serif);
   font-size: 13px;
 }
+@media (prefers-color-scheme: dark) {
+  .ss-root {
+    --ss-background: var(--background, #0a0a0a);
+    --ss-foreground: var(--foreground, #fafafa);
+    --ss-muted: var(--muted, #1c1c1e);
+    --ss-muted-foreground: var(--muted-foreground, #a1a1aa);
+    --ss-border: var(--border, #2e2e32);
+    --ss-primary: var(--primary, #3b82f6);
+    --ss-ring: var(--ring, #3b82f6);
+    --ss-destructive: var(--destructive, #f87171);
+  }
+}
+.dark .ss-root {
+  --ss-background: var(--background, #0a0a0a);
+  --ss-foreground: var(--foreground, #fafafa);
+  --ss-muted: var(--muted, #1c1c1e);
+  --ss-muted-foreground: var(--muted-foreground, #a1a1aa);
+  --ss-border: var(--border, #2e2e32);
+  --ss-primary: var(--primary, #3b82f6);
+  --ss-ring: var(--ring, #3b82f6);
+  --ss-destructive: var(--destructive, #f87171);
+}
 
-.ss-empty {
-  margin: auto;
+/* ---------------------------------------------------------------- formula bar */
+.ss-fbar {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  height: 32px;
+  border-bottom: 1px solid var(--ss-border);
+}
+.ss-root .ss-addr,
+.ss-root .ss-fin {
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.ss-root .ss-addr {
+  flex: none;
+  width: 88px;
+  padding: 0 8px;
+  border-right: 1px solid var(--ss-border);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ss-fx {
+  padding: 0 8px;
+  border-right: 1px solid var(--ss-border);
   color: var(--ss-muted-foreground);
+  font-size: 12px;
+  font-style: italic;
+  line-height: 32px;
+  user-select: none;
+}
+.ss-root .ss-fin {
+  flex: 1;
+  padding: 0 8px;
+}
+.ss-root .ss-addr:focus-visible,
+.ss-root .ss-fin:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--ss-ring);
+}
+
+/* ---------------------------------------------------------------- grid */
+.ss-grid {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ss-grid:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ss-ring) 40%, transparent);
+}
+.ss-canvas {
+  position: relative;
+}
+.ss-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  height: 28px;
+}
+.ss-corner,
+.ss-gutter {
+  position: sticky;
+  left: 0;
+  flex: none;
+  width: 48px;
+  background: var(--ss-muted);
+}
+.ss-corner {
+  z-index: 4;
+  box-sizing: border-box;
+  border-right: 1px solid var(--ss-border);
+  border-bottom: 1px solid var(--ss-border);
+}
+.ss-gutter {
+  z-index: 2;
+}
+.ss-heads,
+.ss-cells {
+  position: relative;
+  flex: none;
+}
+.ss-body {
+  position: relative;
+  display: flex;
+}
+.ss-ch,
+.ss-rh {
+  position: absolute;
+  box-sizing: border-box;
+  height: 28px;
+  border-right: 1px solid var(--ss-border);
+  border-bottom: 1px solid var(--ss-border);
+  background: var(--ss-muted);
+  color: var(--ss-muted-foreground);
+  font-size: 12px;
+  line-height: 27px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ss-ch {
+  top: 0;
+  overflow: hidden;
+}
+.ss-rh {
+  left: 0;
+  width: 100%;
+}
+.ss-ch.ss-hsel,
+.ss-rh.ss-hsel {
+  background: color-mix(in srgb, var(--ss-primary) 14%, var(--ss-muted));
+  color: var(--ss-foreground);
+  font-weight: 500;
+}
+.ss-hbtn {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+}
+.ss-ch:hover .ss-hbtn,
+.ss-hbtn:focus-visible,
+.ss-hbtn.ss-on {
+  opacity: 1;
+}
+.ss-hbtn.ss-on {
+  color: var(--ss-primary);
+}
+.ss-hbtn:hover {
+  background: color-mix(in srgb, var(--ss-foreground) 10%, transparent);
+}
+@media (hover: none) {
+  .ss-hbtn {
+    opacity: 1;
+  }
+}
+.ss-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 5px;
+  height: 100%;
+  cursor: col-resize;
+}
+.ss-resize:hover {
+  background: var(--ss-primary);
+}
+.ss-row {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 28px;
+}
+.ss-cell {
+  position: absolute;
+  top: 0;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 6px;
+  overflow: hidden;
+  border-right: 1px solid var(--ss-border);
+  border-bottom: 1px solid var(--ss-border);
+  line-height: 27px;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+.ss-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ss-bool {
+  text-align: center;
+}
+.ss-err {
+  color: var(--ss-destructive);
+}
+.ss-b {
+  font-weight: 600;
+}
+.ss-i {
+  font-style: italic;
+}
+.ss-s {
+  text-decoration: line-through;
+}
+.ss-tags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  text-overflow: clip;
+}
+.ss-tag {
+  flex: none;
+  padding: 0 8px;
+  border-radius: 999px;
+  /* Mixed with the theme colours so pills follow the host's light/dark mode. */
+  background: color-mix(in srgb, hsl(var(--ss-h) var(--ss-s) 50%) 18%, var(--ss-background));
+  color: color-mix(in srgb, hsl(var(--ss-h) var(--ss-s) 38%) 70%, var(--ss-foreground));
+  font-size: 12px;
+  line-height: 20px;
+}
+.ss-tag-gray {
+  --ss-h: 220;
+  --ss-s: 9%;
+}
+.ss-tag-red {
+  --ss-h: 0;
+  --ss-s: 75%;
+}
+.ss-tag-orange {
+  --ss-h: 25;
+  --ss-s: 85%;
+}
+.ss-tag-yellow {
+  --ss-h: 45;
+  --ss-s: 90%;
+}
+.ss-tag-green {
+  --ss-h: 140;
+  --ss-s: 50%;
+}
+.ss-tag-teal {
+  --ss-h: 175;
+  --ss-s: 60%;
+}
+.ss-tag-blue {
+  --ss-h: 215;
+  --ss-s: 80%;
+}
+.ss-tag-purple {
+  --ss-h: 270;
+  --ss-s: 60%;
+}
+
+/* ---------------------------------------------------------------- overlays */
+.ss-sel,
+.ss-act,
+.ss-refbox {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.ss-sel {
+  border: 1px solid var(--ss-primary);
+  background: color-mix(in srgb, var(--ss-primary) 10%, transparent);
+}
+.ss-act {
+  border: 2px solid var(--ss-primary);
+}
+.ss-refbox {
+  border: 2px dashed currentColor;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.ss-ref0 {
+  color: #2563eb;
+}
+.ss-ref1 {
+  color: #dc2626;
+}
+.ss-ref2 {
+  color: #9333ea;
+}
+.ss-ref3 {
+  color: #16a34a;
+}
+.ss-ref4 {
+  color: #ea580c;
+}
+.ss-ref5 {
+  color: #0891b2;
+}
+
+/* ---------------------------------------------------------------- editor */
+.ss-editor {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  height: 28px;
+  border: 2px solid var(--ss-primary);
+  background: var(--ss-background);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+}
+.ss-root .ss-cell-input,
+.ss-mirror {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  font: inherit;
+  font-size: 13px;
+  line-height: 24px;
+  white-space: pre;
+}
+.ss-root .ss-cell-input {
+  height: 100%;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ss-foreground);
+}
+.ss-root .ss-cell-input.ss-hl {
+  color: transparent;
+  caret-color: var(--ss-foreground);
+}
+.ss-mirror {
+  overflow: hidden;
+  color: var(--ss-foreground);
+}
+.ss-sugs {
+  position: absolute;
+  top: 100%;
+  left: -2px;
+  min-width: 160px;
+  max-height: 220px;
+  margin: 4px 0 0;
+  padding: 4px;
+  overflow: auto;
+  border: 1px solid var(--ss-border);
+  border-radius: calc(var(--ss-radius) - 2px);
+  background: var(--ss-background);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+  list-style: none;
+}
+.ss-sug {
+  padding: 3px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.ss-sug:hover,
+.ss-sug.ss-on {
+  background: var(--ss-muted);
 }

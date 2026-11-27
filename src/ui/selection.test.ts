@@ -1,0 +1,180 @@
+import { describe, expect, test } from "vite-plus/test";
+import { createWorkbook } from "../core/index.ts";
+import {
+  canPointRef,
+  colAt,
+  columnHasTags,
+  columnTags,
+  completeTag,
+  displayBounds,
+  keyAction,
+  moveSel,
+  selBounds,
+  selRange,
+  single,
+  tagSuggestions,
+  tagToken,
+  toDisplay,
+  toStored,
+  type View,
+} from "./selection.ts";
+
+const plain: View = { rows: 100, cols: 26, order: null };
+const filtered: View = { rows: 100, cols: 26, order: [0, 3, 7, 9] };
+const k = (
+  key: string,
+  mods: Partial<Record<"shiftKey" | "ctrlKey" | "metaKey" | "altKey", boolean>> = {},
+) =>
+  keyAction({ key, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...mods }, 10);
+
+describe("view mapping", () => {
+  test("identity and filtered orders", () => {
+    expect(toDisplay(plain, 5)).toBe(5);
+    expect(toDisplay(plain, 100)).toBe(-1);
+    expect(toStored(plain, 5)).toBe(5);
+    expect(toDisplay(filtered, 7)).toBe(2);
+    expect(toDisplay(filtered, 4)).toBe(-1);
+    expect(toStored(filtered, 3)).toBe(9);
+    expect(toStored(filtered, 4)).toBe(-1);
+  });
+
+  test("colAt finds the column under an x offset", () => {
+    const lefts = [0, 100, 150, 300];
+    expect(colAt(lefts, 0)).toBe(0);
+    expect(colAt(lefts, 99)).toBe(0);
+    expect(colAt(lefts, 100)).toBe(1);
+    expect(colAt(lefts, 299)).toBe(2);
+    expect(colAt(lefts, 5000)).toBe(2);
+    expect(colAt(lefts, -10)).toBe(0);
+  });
+});
+
+describe("selection ranges", () => {
+  test("cells, columns, rows and all", () => {
+    expect(selRange(single(1, 1), plain)).toBe("B2");
+    expect(selRange({ anchor: { row: 3, col: 2 }, focus: { row: 1, col: 1 } }, plain)).toBe(
+      "B2:C4",
+    );
+    const cols = { anchor: { row: 0, col: 3 }, focus: { row: 0, col: 1 }, mode: "cols" as const };
+    expect(selRange(cols, plain)).toBe("B:D");
+    expect(selBounds(cols, plain)).toEqual({ r1: 0, r2: 99, c1: 1, c2: 3 });
+    expect(
+      selRange({ anchor: { row: 4, col: 0 }, focus: { row: 2, col: 0 }, mode: "rows" }, plain),
+    ).toBe("3:5");
+    expect(selRange({ ...single(4, 4), mode: "all" }, plain)).toBe("A:Z");
+  });
+
+  test("display bounds follow the visible order", () => {
+    const s = { anchor: { row: 3, col: 0 }, focus: { row: 9, col: 1 } };
+    expect(displayBounds(s, filtered)).toEqual({ r1: 1, r2: 3, c1: 0, c2: 1 });
+    expect(displayBounds(single(4, 0), filtered)).toBeNull();
+    expect(displayBounds({ ...single(0, 2), mode: "cols" }, filtered)).toEqual({
+      r1: 0,
+      r2: 3,
+      c1: 2,
+      c2: 2,
+    });
+  });
+});
+
+describe("moving", () => {
+  test("moves, clamps and extends", () => {
+    expect(moveSel(single(0, 0), plain, 1, 0, false)).toEqual(single(1, 0));
+    expect(moveSel(single(0, 0), plain, -1, -1, false)).toEqual(single(0, 0));
+    expect(moveSel(single(5, 5), plain, Infinity, 0, false)).toEqual(single(99, 5));
+    const ext = moveSel(moveSel(single(1, 1), plain, 1, 0, true), plain, 0, 1, true);
+    expect(ext).toEqual({ anchor: { row: 1, col: 1 }, focus: { row: 2, col: 2 } });
+  });
+
+  test("moves over visible rows only", () => {
+    expect(moveSel(single(3, 0), filtered, 1, 0, false)).toEqual(single(7, 0));
+    expect(moveSel(single(9, 0), filtered, -2, 0, false)).toEqual(single(3, 0));
+    // A filtered-out anchor starts from the top.
+    expect(moveSel(single(5, 0), filtered, 1, 0, false)).toEqual(single(3, 0));
+  });
+
+  test("extending a column selection keeps the mode", () => {
+    const s = moveSel({ ...single(0, 1), mode: "cols" }, plain, 0, 1, true);
+    expect(s.mode).toBe("cols");
+    expect(moveSel({ ...single(0, 1), mode: "all" }, plain, 0, 1, true).mode).toBeUndefined();
+  });
+});
+
+describe("keyAction", () => {
+  test("navigation keys", () => {
+    expect(k("ArrowDown")).toEqual({ t: "move", dr: 1, dc: 0, extend: false });
+    expect(k("ArrowLeft", { shiftKey: true })).toEqual({ t: "move", dr: 0, dc: -1, extend: true });
+    expect(k("ArrowUp", { ctrlKey: true })).toMatchObject({ dr: -Infinity });
+    expect(k("Tab")).toEqual({ t: "move", dr: 0, dc: 1, extend: false });
+    expect(k("Tab", { shiftKey: true })).toEqual({ t: "move", dr: 0, dc: -1, extend: false });
+    expect(k("Enter")).toEqual({ t: "move", dr: 1, dc: 0, extend: false });
+    expect(k("Enter", { shiftKey: true })).toEqual({ t: "move", dr: -1, dc: 0, extend: false });
+    expect(k("PageDown")).toMatchObject({ dr: 10 });
+    expect(k("Home", { ctrlKey: true })).toMatchObject({ dr: -Infinity, dc: -Infinity });
+  });
+
+  test("editing and commands", () => {
+    expect(k("F2")).toEqual({ t: "edit" });
+    expect(k("x")).toEqual({ t: "edit", text: "x" });
+    expect(k("=")).toEqual({ t: "edit", text: "=" });
+    expect(k("Delete")).toEqual({ t: "clear" });
+    expect(k("Backspace")).toEqual({ t: "clear" });
+    expect(k("z", { ctrlKey: true })).toEqual({ t: "undo" });
+    expect(k("Z", { metaKey: true, shiftKey: true })).toEqual({ t: "redo" });
+    expect(k("y", { ctrlKey: true })).toEqual({ t: "redo" });
+    for (const [key, t] of [
+      ["b", "bold"],
+      ["i", "italic"],
+      ["a", "all"],
+      ["c", "copy"],
+      ["x", "cut"],
+      ["v", "paste"],
+    ])
+      expect(k(key!, { metaKey: true })).toEqual({ t });
+    expect(k("q", { ctrlKey: true })).toBeNull();
+    expect(k("Shift", { shiftKey: true })).toBeNull();
+    expect(k("x", { altKey: true })).toBeNull();
+  });
+});
+
+test("canPointRef accepts positions after operators", () => {
+  expect(canPointRef("=", 1)).toBe(true);
+  expect(canPointRef("=SUM(", 5)).toBe(true);
+  expect(canPointRef("=A1+ ", 5)).toBe(true);
+  expect(canPointRef("=A1", 3)).toBe(false);
+  expect(canPointRef("abc", 3)).toBe(false);
+});
+
+describe("tags", () => {
+  test("column tags and suggestions", () => {
+    const wb = createWorkbook();
+    wb.apply([
+      {
+        op: "set",
+        range: "C1",
+        values: [
+          ["Status"],
+          [{ tags: ["paid"] }],
+          [{ tags: ["Open", "urgent"] }],
+          [{ tags: ["open"] }],
+        ],
+      },
+    ]);
+    const s = wb.activeSheet;
+    expect(columnTags(s, 2)).toEqual(["paid", "Open", "urgent"]);
+    expect(columnHasTags(s, 2)).toBe(true);
+    expect(columnHasTags(s, 0)).toBe(false);
+    const all = columnTags(s, 2);
+    expect(tagSuggestions("", 0, all)).toEqual(all);
+    expect(tagSuggestions("u", 1, all)).toEqual(["urgent"]);
+    expect(tagSuggestions("paid, ", 6, all)).toEqual(["Open", "urgent"]);
+    expect(tagSuggestions("paid", 4, all)).toEqual([]);
+  });
+
+  test("token and completion", () => {
+    expect(tagToken("paid, ur", 8)).toEqual({ start: 5, end: 8, token: "ur" });
+    expect(completeTag("paid, ur", 8, "urgent")).toEqual({ text: "paid, urgent, ", caret: 14 });
+    expect(completeTag("u", 1, "urgent")).toEqual({ text: "urgent, ", caret: 8 });
+    expect(completeTag("p, x", 1, "paid")).toEqual({ text: "paid, x", caret: 4 });
+  });
+});

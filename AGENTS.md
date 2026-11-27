@@ -8,18 +8,31 @@ settled decisions and milestones are binding.
 
 ```
 src/
-  core/      headless model, operations, history, filter/sort, CSV   (no UI, no DOM)
+  core/      headless model, operations, history, filter/sort, CSV, snapshot (no UI, no DOM)
   formula/   tokenizer, parser, evaluator, functions, dependency graph (no UI, no DOM)
-  ui/        Preact components, selection/keyboard, icons, styles.css
-  index.ts   package entry (`resheet`): core + UI
-  umd.ts     script-tag entry: bundles Preact, injects CSS, adds `mount()`
+  ui/        Preact components, selection/keyboard, icons, styles.css + chrome.css
+  react/     `resheet/react`: React 18+ wrapper that mounts the Preact UI (no JSX; React types)
+  index.ts   package entry (`resheet`): core + UI, imports both CSS files
+  umd.ts     script-tag entry: bundles Preact, injects CSS, `mount()` returns the handle
+  delegate.ts lazy SpreadsheetHandle proxy shared by react/ and umd.ts
+  readme.test.ts  README must contain the current AGENT_GUIDE
 examples/
-  demo/      Vite dev playground (`vp run dev`)
-  umd.html   single-file page using dist/resheet.umd.js
+  demo/        Vite playground with an agent console (`vp run dev`)
+  react-demo/  React app using src/react (`vp dev examples/react-demo`); JSX via per-file pragma
+  umd.html     single-file page using dist/resheet.umd.js (works from file://)
 scripts/
-  size.ts       gzip size report; fails above the limit
-  umd-smoke.ts  loads the UMD bundle in happy-dom and mounts it
+  size.ts           gzip size report; fails when the UMD bundle exceeds the limit
+  umd-smoke.ts      loads the UMD bundle in happy-dom, mounts it, applies ops through the handle
+  pack-check.ts     `pnpm pack` into a temp dir; checks files, exports targets, peer deps
+  artifact-page.ts  writes dist/artifact.html (umd.html with the bundle inlined)
+  readme-guide.ts   writes AGENT_GUIDE into README.md between markers
+LATER.md     ideas outside v1
 ```
+
+Package entries: `resheet` (Preact peer), `resheet/core` (headless), `resheet/react`
+(Preact bundled, React peer), `resheet/styles.css` (styles.css + chrome.css), and the UMD
+file. Both peers are optional in `peerDependenciesMeta`. JSX in the repo compiles for
+Preact; a file that needs React's JSX starts with `/** @jsxImportSource react */`.
 
 ## Rules
 
@@ -28,7 +41,7 @@ scripts/
 - The UI never mutates the model; it builds operations and calls `workbook.apply`.
 - `apply(ops)` is atomic: validate all, then execute. Each batch records inverse ops (one undo step).
 - No `eval` or `new Function` in library code.
-- No runtime dependencies. `preact` is the only peer dependency. Ask before adding a dev
+- No runtime dependencies. Peers: `preact` (for `resheet`) and `react` (for `resheet/react`), both optional. Ask before adding a dev
   dependency that is not a build, test or lint tool.
 - Preact 11 does not append `px` to numeric style values; write units explicitly.
 - Features outside the v1 list go in `LATER.md`, not in code.
@@ -36,16 +49,19 @@ scripts/
 
 ## Commands
 
-| Command            | What it does                                              |
-| ------------------ | --------------------------------------------------------- |
-| `vp install`       | Install dependencies (pnpm)                               |
-| `vp check`         | Format check, lint and type check                         |
-| `vp check --fix`   | Same, applying fixes                                      |
-| `vp test`          | Vitest: `core` project in Node, `ui` project in happy-dom |
-| `vp run dev`       | Demo app at examples/demo                                 |
-| `vp run build`     | `vp pack`: ESM + types + styles.css, and the UMD bundle   |
-| `vp run smoke:umd` | Mount the built UMD file in a DOM                         |
-| `vp run size`      | Gzip sizes; fails if the UMD bundle exceeds 40 kB         |
+| Command               | What it does                                                          |
+| --------------------- | --------------------------------------------------------------------- |
+| `vp install`          | Install dependencies (pnpm)                                           |
+| `vp check`            | Format check, lint and type check                                     |
+| `vp check --fix`      | Same, applying fixes                                                  |
+| `vp test`             | Vitest: `core` project in Node, `ui` project (ui, react) in happy-dom |
+| `vp run dev`          | Playground at examples/demo                                           |
+| `vp run build`        | `vp pack`: ESM + types + styles.css, react.js, and the UMD bundle     |
+| `vp run smoke:umd`    | Mount the built UMD file in a DOM and drive it through the handle     |
+| `vp run size`         | Gzip sizes; fails if the UMD bundle exceeds 40 kB                     |
+| `vp run pack:check`   | Pack the tarball and check its contents and `exports`                 |
+| `vp run artifact`     | Write dist/artifact.html (self-contained page)                        |
+| `vp run readme:guide` | Refresh the AGENT_GUIDE block in README.md                            |
 
 Tests sit next to the code as `*.test.ts(x)`. Import test APIs from `vite-plus/test`.
 

@@ -68,6 +68,22 @@ export default defineConfig({
       outExtensions: () => ({ js: ".js" }),
       plugins: [inlineCss()],
     },
+    // `resheet/react`: Preact and the UI bundled in, React external. Styles come
+    // from `resheet/styles.css`; any CSS import becomes an empty module here.
+    {
+      entry: { react: "src/react/index.tsx" },
+      format: "esm",
+      platform: "neutral",
+      target: "es2022",
+      clean: false,
+      dts: { generator: "tsgo" },
+      deps: {
+        alwaysBundle: [/^preact(\/|$)/],
+        onlyBundle: [/^preact(\/|$)/],
+        neverBundle: [/^react(\/|$)/, /^react-dom(\/|$)/],
+      },
+      plugins: [inlineCss()],
+    },
   ],
 
   test: {
@@ -84,7 +100,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "ui",
-          include: ["src/ui/**/*.test.{ts,tsx}", "src/*.test.{ts,tsx}"],
+          include: ["src/ui/**/*.test.{ts,tsx}", "src/react/**/*.test.tsx", "src/*.test.{ts,tsx}"],
           environment: "happy-dom",
         },
       },

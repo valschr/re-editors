@@ -20,6 +20,9 @@ jobs:
       - run: vp check
       - run: vp test
       - run: vp run build
+      # Packs the tarball and checks files, exports targets and peer deps.
+      - run: vp run pack:check
       - run: vp run smoke:umd
+      - run: vp run artifact
       # Fails when the gzipped UMD bundle exceeds the limit in scripts/size.ts.
       - run: vp run size

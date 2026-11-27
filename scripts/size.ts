@@ -4,7 +4,14 @@ import { readFileSync, existsSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
 const LIMIT_BYTES = 40 * 1024;
-const FILES = ["dist/resheet.umd.js", "dist/index.js", "dist/core.js", "dist/styles.css"];
+const FILES = [
+  "dist/resheet.umd.js",
+  "dist/index.js",
+  "dist/core.js",
+  // Preact and the UI bundled in, React external. Reported only; no limit.
+  "dist/react.js",
+  "dist/styles.css",
+];
 
 const kb = (n: number) => `${(n / 1024).toFixed(2)} kB`;
 let umdGzip = 0;
@@ -15,12 +22,36 @@ for (const file of FILES) {
     process.exit(1);
   }
   const raw = readFileSync(file);
-  const gz = gzipSync(raw, { level: 9 }).length;
+  // ESM entries import shared chunks; count those too so the numbers are real.
+  let bytes = raw;
+  if (file.endsWith(".js") && !file.endsWith(".umd.js")) {
+    const seen = new Set<string>([file]);
+    const queue = [file];
+    const parts: Buffer[] = [];
+    while (queue.length) {
+      const f = queue.shift()!;
+      const src = readFileSync(f);
+      parts.push(src);
+      for (const m of src.toString().matchAll(/from\s*"\.\/([^"]+\.js)"/g)) {
+        const dep = `dist/${m[1]}`;
+        if (seen.has(dep)) continue;
+        seen.add(dep);
+        queue.push(dep);
+      }
+    }
+    bytes = Buffer.concat(parts);
+  }
+  const gz = gzipSync(bytes, { level: 9 }).length;
   if (file.endsWith(".umd.js")) umdGzip = gz;
-  console.log(`${file.padEnd(24)} ${kb(raw.length).padStart(10)} raw ${kb(gz).padStart(10)} gzip`);
+  console.log(
+    `${file.padEnd(24)} ${kb(bytes.length).padStart(10)} raw ${kb(gz).padStart(10)} gzip`,
+  );
 }
 
-console.log(`\nUMD gzip ${kb(umdGzip)} of ${kb(LIMIT_BYTES)} limit`);
+console.log(
+  "\nESM sizes include the shared chunks each entry imports (Preact excluded for index.js).",
+);
+console.log(`UMD gzip ${kb(umdGzip)} of ${kb(LIMIT_BYTES)} limit`);
 if (umdGzip > LIMIT_BYTES) {
   console.error("size limit exceeded");
   process.exit(1);

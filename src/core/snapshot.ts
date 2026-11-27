@@ -1,14 +1,7 @@
 // JSON snapshot of a workbook (see DESIGN.md "Snapshot"): maps become plain
 // objects keyed by A1 address / column letter, filters use the op shape.
 
-import {
-  colToIndex,
-  formatCellAddress,
-  indexToCol,
-  MAX_COLS,
-  MAX_ROWS,
-  parseCellAddress,
-} from "./address.ts";
+import { colToIndex, indexToCol, MAX_COLS, MAX_ROWS, parseCellAddress } from "./address.ts";
 import {
   type Cell,
   type CellStyle,
@@ -65,14 +58,26 @@ export function toSnapshot(state: WorkbookState): WorkbookSnapshot {
   };
 }
 
-const byKey = <V>(m: Map<number, V>) => [...m].sort((a, b) => a[0] - b[0]);
+/** Numeric keys of a map in ascending order (cheaper than sorting entries). */
+const sortedKeys = (m: Map<number, unknown>): number[] =>
+  Array.from(m.keys()).sort((a, b) => a - b);
+
+/** Column letters by 0-based index, grown on demand (shared by all snapshots). */
+const colLetters: string[] = [];
+const colLetter = (col: number): string => {
+  for (let c = colLetters.length; c <= col; c++) colLetters.push(indexToCol(c));
+  return colLetters[col]!;
+};
 
 function sheetToSnapshot(sheet: Sheet): SheetSnapshot {
   const cells: Record<string, SnapshotCell> = {};
-  for (const [row, cols] of byKey(sheet.rows))
-    for (const [col, cell] of byKey(cols)) {
+  for (const row of sortedKeys(sheet.rows)) {
+    const cols = sheet.rows.get(row)!;
+    const rowLabel = String(row + 1);
+    for (const col of sortedKeys(cols)) {
+      const cell = cols.get(col)!;
       const formula = isFormula(cell.input);
-      cells[formatCellAddress({ row, col })] =
+      cells[colLetter(col) + rowLabel] =
         cell.style || formula
           ? {
               input: cell.input,
@@ -81,6 +86,7 @@ function sheetToSnapshot(sheet: Sheet): SheetSnapshot {
             }
           : cell.input;
     }
+  }
   const colWidths: Record<string, number> = {};
   for (const [c, w] of Object.entries(sheet.colWidths)) colWidths[indexToCol(Number(c))] = w;
   return {
