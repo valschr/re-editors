@@ -25,7 +25,7 @@ import { FilterChips } from "./FilterChips.tsx";
 import { FilterMenu } from "./FilterMenu.tsx";
 import { FindBar } from "./FindBar.tsx";
 import { fmtFields, SHORTCUT_FMT } from "./NumberFormat.tsx";
-import { pointAnchor } from "./popover.tsx";
+import { type Anchor, pointAnchor } from "./popover.tsx";
 import { FormulaBar } from "./FormulaBar.tsx";
 import { Grid } from "./Grid.tsx";
 import {
@@ -58,6 +58,7 @@ import {
   viewOf,
 } from "./selection.ts";
 import { TabBar } from "./TabBar.tsx";
+import { TagManager } from "./TagManager.tsx";
 import { Toolbar } from "./Toolbar.tsx";
 import type {
   ChromeProps,
@@ -122,6 +123,8 @@ export class Ctl implements UiController {
   ctx: { kind: ContextKind; x: number; y: number } | null = null;
   /** Open find bar: replace row shown, `n` bumps to refocus its input. */
   find: { replace: boolean; n: number } | null = null;
+  /** Open "Manage tags" dialog (from the context menu). */
+  tagMgr: Anchor | null = null;
   gridEl: HTMLElement | null = null;
   cellInput: HTMLInputElement | null = null;
   barInput: HTMLInputElement | null = null;
@@ -239,6 +242,11 @@ export class Ctl implements UiController {
 
   focusGrid(): void {
     this.gridEl?.focus({ preventScroll: true });
+  }
+
+  /** Opens the "Manage tags" dialog (shown on the next update). */
+  openTags(anchor: Anchor): void {
+    this.tagMgr = anchor;
   }
 
   openFilterMenu(col: number, anchor: DOMRect): void {
@@ -805,6 +813,16 @@ export function Spreadsheet(props: SpreadsheetProps & { ref?: Ref<SpreadsheetHan
             c.ctx = null;
             c.update();
             c.focusGrid();
+          }}
+        />
+      )}
+      {c.tagMgr && (
+        <TagManager
+          {...cp}
+          anchor={c.tagMgr}
+          onClose={() => {
+            c.tagMgr = null;
+            c.update();
           }}
         />
       )}

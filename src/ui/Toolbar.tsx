@@ -40,6 +40,7 @@ import {
 import { RowColItems } from "./ContextMenu.tsx";
 import { NumberFormatItems } from "./NumberFormat.tsx";
 import { Menu, MenuItem, MenuSeparator } from "./popover.tsx";
+import { TagManager } from "./TagManager.tsx";
 import { selBounds, selRanges, selRows, viewOf } from "./selection.ts";
 import type { ChromeProps, UiController } from "./types.ts";
 
@@ -138,9 +139,9 @@ function download(name: string, data: BlobPart, type = "text/csv;charset=utf-8")
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-type MenuName = "sort" | "more" | "numfmt";
+type MenuName = "sort" | "more" | "numfmt" | "tags";
 
-export function Toolbar({ ui }: ChromeProps) {
+export function Toolbar({ ui, version }: ChromeProps) {
   const [menu, setMenu] = useState<{ name: MenuName; rect: DOMRect } | null>(null);
   const [error, setError] = useState("");
   const sortBtn = useRef<HTMLButtonElement>(null);
@@ -363,6 +364,11 @@ export function Toolbar({ ui }: ChromeProps) {
             disabled={readOnly}
             onSelect={act([{ op: "freeze", rows: sheet.frozenRows ? 0 : 1 }])}
           />
+          <MenuItem
+            label="Manage tags…"
+            icon={<Tags />}
+            onSelect={() => setMenu({ name: "tags", rect: menu.rect })}
+          />
           <MenuSeparator />
           <MenuItem
             label="Import CSV…"
@@ -394,6 +400,9 @@ export function Toolbar({ ui }: ChromeProps) {
             }}
           />
         </Menu>
+      )}
+      {menu?.name === "tags" && (
+        <TagManager ui={ui} version={version} anchor={menu.rect} onClose={() => setMenu(null)} />
       )}
     </div>
   );
