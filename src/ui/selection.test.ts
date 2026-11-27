@@ -140,6 +140,8 @@ describe("keyAction", () => {
       ["c", "copy"],
       ["x", "cut"],
       ["v", "paste"],
+      ["d", "filldown"],
+      ["r", "fillright"],
     ])
       expect(k(key!, { metaKey: true })).toEqual({ t });
     expect(k("q", { ctrlKey: true })).toBeNull();

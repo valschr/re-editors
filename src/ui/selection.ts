@@ -235,7 +235,9 @@ export type KeyAction =
         | "cut"
         | "paste"
         | "find"
-        | "replace";
+        | "replace"
+        | "filldown"
+        | "fillright";
     };
 
 export interface KeyLike {
@@ -262,6 +264,8 @@ const MOD_KEYS: Record<string, KeyAction["t"]> = {
   y: "redo",
   f: "find",
   h: "replace",
+  d: "filldown",
+  r: "fillright",
 };
 
 const NUMFMT_KEYS: Record<string, "number" | "currency" | "percent"> = {

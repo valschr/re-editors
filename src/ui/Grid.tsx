@@ -316,10 +316,27 @@ export function Grid({ c }: { c: Ctl }) {
   const refs = any?.text.startsWith("=") ? referencedRanges(any.text) : [];
   const lname = sheet.name.toLowerCase();
   const home = any ? (c.wb.getSheet(any.sheetId)?.name ?? "") : "";
-  const overlays = () => {
+  // Fill handle: at the selection's bottom-right corner, in the pane holding it.
+  const fill = c.fill;
+  const handle = !ro && !any && !sel.mode && !fill ? db : null;
+  const overlays = (fR: boolean, fC: boolean) => {
     const out = [];
     if (db && (db.r1 !== db.r2 || db.c1 !== db.c2))
       out.push(<div key="sel" class="ss-sel" style={rect(db.r1, db.c1, db.r2, db.c2)} />);
+    const t = fill?.to;
+    if (t && t !== fill.b)
+      out.push(<div key="fp" class="ss-fillprev" style={rect(t.r1, t.c1, t.r2, t.c2)} />);
+    if (handle && handle.r2 < fr === fR && handle.c2 < fc === fC)
+      out.push(
+        <div
+          key="fh"
+          class="ss-fillh"
+          aria-hidden="true"
+          style={`top:${(handle.r2 + 1) * H - 4}px;left:${lefts[handle.c2 + 1]! - 4}px`}
+          onMouseDown={(e) => c.fillDown(e)}
+          onDblClick={(e) => (e.stopPropagation(), c.autoFill())}
+        />,
+      );
     if (ad >= 0)
       out.push(
         <div key="act" class="ss-act" style={rect(ad, sel.anchor.col, ad, sel.anchor.col)} />,
@@ -367,7 +384,7 @@ export function Grid({ c }: { c: Ctl }) {
     return (
       <>
         {rows}
-        {fR || fC ? <div class="ss-clip">{overlays()}</div> : overlays()}
+        {fR || fC ? <div class="ss-clip">{overlays(fR, fC)}</div> : overlays(fR, fC)}
         {ed && edD >= 0 && ed.col < view.cols && edD < fr === fR && ed.col < fc === fC && (
           <CellEditor
             c={c}

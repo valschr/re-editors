@@ -356,6 +356,24 @@
 .ss-act {
   border: 2px solid var(--ss-primary);
 }
+.ss-fillprev {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 1px dashed var(--ss-primary);
+}
+.ss-fillh {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--ss-background);
+  background: var(--ss-primary);
+  cursor: crosshair;
+  pointer-events: auto;
+}
 .ss-refbox {
   border: 2px dashed currentColor;
   background: color-mix(in srgb, currentColor 8%, transparent);

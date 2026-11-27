@@ -1310,3 +1310,139 @@ describe("number formats", () => {
     expect(wb.read("A1").styles.A1).toEqual({ numFmt: { kind: "number" } });
   });
 });
+
+describe("fill handle", () => {
+  const handle = () => document.querySelector(".ss-fillh") as HTMLElement | null;
+
+  test("shown for a range, hidden for whole columns, while editing and when read-only", () => {
+    const t = setup();
+    fireEvent.mouseDown(t.cell(0, 0));
+    fireEvent.mouseOver(t.cell(1, 1));
+    fireEvent.mouseUp(window);
+    expect(document.querySelectorAll(".ss-fillh")).toHaveLength(1);
+    expect(handle()!.style.top).toBe(`${2 * 28 - 4}px`);
+    t.key("F2");
+    expect(handle()).toBeNull();
+    t.key("Escape");
+    fireEvent.keyDown(t.editor() ?? t.grid, { key: "Escape" });
+    fireEvent.mouseDown(t.grid.querySelector('.ss-ch[data-c="1"]')!);
+    expect(handle()).toBeNull();
+    cleanup();
+    setup([], { readOnly: true });
+    expect(handle()).toBeNull();
+  });
+
+  test("dragging down continues a series in one undo step and selects the block", () => {
+    const { wb, cell, addr, input } = setup([
+      {
+        op: "set",
+        range: "A1",
+        values: [
+          [1, "=A1*2"],
+          [2, "=A2*2"],
+        ],
+      },
+      { op: "format", range: "A1:A2", bold: true },
+    ]);
+    fireEvent.mouseDown(cell(0, 0));
+    fireEvent.mouseOver(cell(1, 1));
+    fireEvent.mouseUp(window);
+    fireEvent.mouseDown(handle()!);
+    fireEvent.mouseOver(cell(4, 1));
+    expect(document.querySelector(".ss-fillprev")).not.toBeNull();
+    fireEvent.mouseUp(window);
+    expect(document.querySelector(".ss-fillprev")).toBeNull();
+    expect(wb.read("A3:B5").inputs).toEqual([
+      [3, "=A3*2"],
+      [4, "=A4*2"],
+      [5, "=A5*2"],
+    ]);
+    expect(wb.read("A5").styles.A5).toEqual({ bold: true });
+    expect(addr()).toBe("A1:B5");
+    expect(wb.undo()).toBe(true);
+    expect(input("A3")).toBeNull();
+    expect(input("B5")).toBeNull();
+  });
+
+  test("dragging right fills along the row", () => {
+    const { wb, cell } = setup([{ op: "set", range: "A1", values: [["Q1"]] }]);
+    fireEvent.mouseDown(handle()!);
+    fireEvent.mouseOver(cell(1, 3));
+    fireEvent.mouseUp(window);
+    expect(wb.read("A1:D1").inputs).toEqual([["Q1", "Q1", "Q1", "Q1"]]);
+  });
+
+  test("Escape cancels the drag", () => {
+    const { wb, cell, key } = setup([{ op: "set", range: "A1", values: [[1]] }]);
+    fireEvent.mouseDown(handle()!);
+    fireEvent.mouseOver(cell(3, 0));
+    key("Escape");
+    expect(document.querySelector(".ss-fillprev")).toBeNull();
+    fireEvent.mouseUp(window);
+    expect(wb.read("A2:A4").inputs).toEqual([[null], [null], [null]]);
+    expect(handle()).not.toBeNull();
+  });
+
+  test("a filtered view fills only the displayed rows", () => {
+    const { wb, cell } = setup([
+      {
+        op: "set",
+        range: "A1",
+        values: [
+          ["k", "v"],
+          ["a", 1],
+          ["b", 9],
+          ["a", null],
+        ],
+      },
+      { op: "filter", column: "A", equals: "a" },
+    ]);
+    fireEvent.mouseDown(cell(1, 1));
+    fireEvent.mouseUp(window);
+    fireEvent.mouseDown(handle()!);
+    fireEvent.mouseOver(cell(3, 1));
+    fireEvent.mouseUp(window);
+    expect(wb.read("B2:B4").inputs).toEqual([[1], [9], [1]]);
+  });
+
+  test("double-click fills down as far as the column on the left", () => {
+    const { wb, cell } = setup([
+      { op: "set", range: "A1", values: [[1], [2], [3]] },
+      { op: "set", range: "B1", values: [["=A1+1"]] },
+    ]);
+    fireEvent.mouseDown(cell(0, 1));
+    fireEvent.mouseUp(window);
+    fireEvent.dblClick(handle()!);
+    expect(wb.read("B1:B4").inputs).toEqual([["=A1+1"], ["=A2+1"], ["=A3+1"], [null]]);
+  });
+
+  test("Ctrl+D fills down and Cmd+R fills right, one undo step each", () => {
+    const { wb, cell, key, addr } = setup([
+      { op: "set", range: "A1", values: [["=B1", 5]] },
+      { op: "set", range: "C4", values: [[7]] },
+    ]);
+    fireEvent.mouseDown(cell(0, 0));
+    fireEvent.mouseOver(cell(2, 1));
+    fireEvent.mouseUp(window);
+    key("d", { ctrlKey: true });
+    expect(wb.read("A1:B3").inputs).toEqual([
+      ["=B1", 5],
+      ["=B2", 5],
+      ["=B3", 5],
+    ]);
+    expect(addr()).toBe("A1:B3");
+    // A single cell copies the one to its left.
+    fireEvent.mouseDown(cell(3, 3));
+    fireEvent.mouseUp(window);
+    const ev = key("r", { metaKey: true });
+    expect(ev).toBe(false); // default (reload) prevented
+    expect(wb.read("D4").inputs).toEqual([[7]]);
+    wb.undo();
+    expect(wb.read("D4").inputs).toEqual([[null]]);
+    wb.undo();
+    expect(wb.read("A2:B3").inputs).toEqual([
+      [null, null],
+      [null, null],
+    ]);
+  });
+});

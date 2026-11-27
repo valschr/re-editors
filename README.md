@@ -64,8 +64,11 @@ on the same sheet at the same time.
 - Text, numbers, booleans, formulas and tags (coloured chips)
 - 42 Excel functions (plus an `AVG` alias) and `HASTAG` / `COUNTTAG`, cross-tab references, function autocomplete
 - Keyboard editing, click-to-reference while typing a formula, copy and paste as TSV
-- Right-click menus for rows, columns and cells; tabs; filters and view-only sort
-- Bold, italic, strikethrough, column resizing, undo and redo
+- Fill handle: drag to continue series (`1, 2`, `Item 1`, dates) or copy with shifted formulas; Ctrl/Cmd+D and Ctrl/Cmd+R
+- Find and replace (Ctrl/Cmd+F, Ctrl/Cmd+H)
+- Right-click menus for rows, columns and cells; tabs; filters and view-only sort; freeze panes
+- Bold, italic, strikethrough, number formats (number, percent, currency, date, time), column resizing, undo and redo
+- Tag manager: rename, recolour and delete a tag across a tab
 - CSV import and export, Excel (`.xlsx`) export
 - Virtualized grid for 50,000 rows by 50 columns
 - Light and dark themes that follow shadcn/ui CSS variables

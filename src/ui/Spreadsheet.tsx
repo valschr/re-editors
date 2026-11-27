@@ -21,6 +21,7 @@ import {
 } from "../core/index.ts";
 import { type Clip, copyRange, pasteOps, readClipboard, writeClipboard } from "./clipboard.ts";
 import { type ContextKind, ContextMenu } from "./ContextMenu.tsx";
+import { type FillDir, fillOps } from "./fill.ts";
 import { FilterChips } from "./FilterChips.tsx";
 import { FilterMenu } from "./FilterMenu.tsx";
 import { FindBar } from "./FindBar.tsx";
@@ -140,7 +141,9 @@ export class Ctl implements UiController {
   caret: number | null = null;
   /** Rows per page (PageUp/PageDown), set by the grid. */
   page = 10;
-  drag: "cells" | "ref" | "cols" | "rows" | null = null;
+  drag: "cells" | "ref" | "cols" | "rows" | "fill" | null = null;
+  /** Fill-handle drag: source and target block (display rows). */
+  fill: { b: Bounds; to: Bounds } | null = null;
   private dragFrom: CellAddr = { row: 0, col: 0 };
   /** What a reference drag points at: cells, whole columns or whole rows. */
   private refMode: "cells" | "cols" | "rows" = "cells";
@@ -591,7 +594,21 @@ export class Ctl implements UiController {
   over(row: number | null, col: number | null): void {
     const s = this.sel;
     const d = this.drag;
-    if (d === "ref") {
+    const f = this.fill;
+    if (d === "fill" && f && row !== null && col !== null) {
+      // Extend along the axis the pointer moved further from the source.
+      const b = f.b;
+      const r = toDisplay(this.view(), row);
+      const dr = r > b.r2 ? r - b.r2 : r < b.r1 ? r - b.r1 : 0;
+      const dc = col > b.c2 ? col - b.c2 : col < b.c1 ? col - b.c1 : 0;
+      f.to =
+        r >= 0 && dr && Math.abs(dr) >= Math.abs(dc)
+          ? { ...b, r1: Math.min(b.r1, r), r2: Math.max(b.r2, r) }
+          : dc
+            ? { ...b, c1: Math.min(b.c1, col), c2: Math.max(b.c2, col) }
+            : b;
+      this.update();
+    } else if (d === "ref") {
       const m = this.refMode;
       if ((m !== "rows" && col === null) || (m !== "cols" && row === null)) return;
       this.pointRef(this.dragFrom, { row: row ?? 0, col: col ?? 0 });
@@ -603,6 +620,96 @@ export class Ctl implements UiController {
       this.setSel({ anchor: s.anchor, focus: { row, col: s.anchor.col }, mode: "rows" });
   }
 
+  /** Mouse down on the fill handle: starts a fill drag. */
+  fillDown(ev: MouseEvent): void {
+    ev.stopPropagation();
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const b = displayBounds(this.syncSel(), this.view());
+    if (!b || this.readOnly) return;
+    this.drag = "fill";
+    this.fill = { b, to: b };
+    this.focusGrid();
+    this.update();
+  }
+
+  /** Mouse up anywhere: ends a drag; a fill drag applies the fill. */
+  dragEnd = (): void => {
+    const f = this.drag === "fill" ? this.fill : null;
+    this.drag = null;
+    this.fill = null;
+    if (f) this.fillTo(f.b, f.to);
+  };
+
+  /**
+   * Fills display block `to` from the source block `b` inside it (one apply,
+   * one undo step). `select` makes the selection cover `to`.
+   */
+  private fillTo(b: Bounds, to: Bounds, select = true): void {
+    const dir: FillDir | null =
+      to.r2 > b.r2
+        ? "down"
+        : to.r1 < b.r1
+          ? "up"
+          : to.c2 > b.c2
+            ? "right"
+            : to.c1 < b.c1
+              ? "left"
+              : null;
+    const s = this.wb.activeSheet;
+    const v = this.view();
+    const rows: number[] = [];
+    for (let d = to.r1; d <= to.r2; d++) rows.push(toStored(v, d));
+    const k = dir === "down" || dir === "up" ? b.r2 - b.r1 + 1 : b.c2 - b.c1 + 1;
+    const ops = dir ? fillOps(s, s.name, rows, to.c1, to.c2, dir, k) : [];
+    if (!ops.length || !this.apply(ops).ok || !select) return this.update();
+    // The active cell stays at the corner nearest the old one.
+    const a = this.syncSel().anchor;
+    const ad = toDisplay(v, a.row);
+    const top = Math.abs(ad - to.r1) <= Math.abs(ad - to.r2);
+    const left = Math.abs(a.col - to.c1) <= Math.abs(a.col - to.c2);
+    this.setSel({
+      anchor: { row: rows[top ? 0 : rows.length - 1]!, col: left ? to.c1 : to.c2 },
+      focus: { row: rows[top ? rows.length - 1 : 0]!, col: left ? to.c2 : to.c1 },
+    });
+  }
+
+  /**
+   * Ctrl/Cmd+D (down) and Ctrl/Cmd+R (right): the first row (column) of the
+   * selection fills the rest; a single row (column) copies the one above (left).
+   */
+  fillKey(dir: "down" | "right"): void {
+    const b = displayBounds(this.syncSel(), this.view());
+    if (!b || this.readOnly) return;
+    if (dir === "down") {
+      if (b.r1 < b.r2) this.fillTo({ ...b, r2: b.r1 }, b, false);
+      else if (b.r1 > 0)
+        this.fillTo({ ...b, r1: b.r1 - 1, r2: b.r1 - 1 }, { ...b, r1: b.r1 - 1 }, false);
+    } else if (b.c1 < b.c2) this.fillTo({ ...b, c2: b.c1 }, b, false);
+    else if (b.c1 > 0)
+      this.fillTo({ ...b, c1: b.c1 - 1, c2: b.c1 - 1 }, { ...b, c1: b.c1 - 1 }, false);
+  }
+
+  /**
+   * Double-click on the fill handle: fills down as far as the data in the
+   * column to the left (or right, when the left is empty) continues.
+   */
+  autoFill(): void {
+    const v = this.view();
+    const b = displayBounds(this.syncSel(), v);
+    if (!b || this.readOnly) return;
+    const s = this.wb.activeSheet;
+    const n = rowsShown(v);
+    const has = (d: number, col: number) => {
+      const x = d < n ? s.rows.get(toStored(v, d))?.get(col)?.input : undefined;
+      return x !== undefined && x !== "";
+    };
+    const col = has(b.r2 + 1, b.c1 - 1) ? b.c1 - 1 : b.c2 + 1;
+    let end = b.r2;
+    while (has(end + 1, col)) end++;
+    if (end > b.r2) this.fillTo(b, { ...b, r2: end });
+  }
+
   selectAll(): void {
     const s = this.syncSel();
     this.setSel({ anchor: s.anchor, focus: { ...s.anchor }, mode: "all" });
@@ -612,6 +719,12 @@ export class Ctl implements UiController {
 
   onKey = (ev: KeyboardEvent): void => {
     if (ev.target !== this.gridEl || ev.isComposing) return;
+    if (this.drag === "fill" && ev.key === "Escape") {
+      ev.preventDefault();
+      this.drag = null;
+      this.fill = null;
+      return this.update();
+    }
     const a = keyAction(ev, this.page);
     if (!a) return;
     const ro = this.readOnly;
@@ -642,6 +755,12 @@ export class Ctl implements UiController {
       case "find":
       case "replace":
         this.openFind(a.t === "replace");
+        break;
+      case "filldown":
+      case "fillright":
+        // Read-only: leave Ctrl/Cmd+R to the browser (reload).
+        if (ro) return;
+        this.fillKey(a.t === "filldown" ? "down" : "right");
         break;
       default: {
         // copy, cut, paste: let the native clipboard event fire; fall back to
@@ -779,7 +898,7 @@ export function Spreadsheet(props: SpreadsheetProps & { ref?: Ref<SpreadsheetHan
   useWorkbook(wb, (e) => c.onEvent(e));
   useImperativeHandle(props.ref ?? null, () => c.handle(), [c]);
   useEffect(() => {
-    const up = () => (c.drag = null);
+    const up = c.dragEnd;
     const types = ["copy", "cut", "paste"] as const;
     for (const t of types) document.addEventListener(t, c.onClip);
     window.addEventListener("mouseup", up);
