@@ -2,7 +2,7 @@
 // so joining every token's text gives the input back. Reference rewriting
 // relies on this to edit references only and leave the rest as typed.
 
-import { colToIndex, MAX_COLS, MAX_ROWS } from "../core/address.ts";
+import { colToIndex, indexToCol, MAX_COLS, MAX_ROWS } from "../core/address.ts";
 import { ERROR_CODES } from "../core/model.ts";
 
 export type TokenType =
@@ -99,15 +99,7 @@ export function parseRef(text: string): RefInfo | null {
 /** Formats a reference end ("$A$1", "B", "$3"). */
 export function formatEnd(e: RefEnd): string {
   let s = "";
-  if (e.col >= 0) {
-    let n = e.col + 1;
-    let letters = "";
-    while (n > 0) {
-      letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
-      n = Math.floor((n - 1) / 26);
-    }
-    s += (e.colAbs ? "$" : "") + letters;
-  }
+  if (e.col >= 0) s += (e.colAbs ? "$" : "") + indexToCol(e.col);
   if (e.row >= 0) s += (e.rowAbs ? "$" : "") + (e.row + 1);
   return s;
 }

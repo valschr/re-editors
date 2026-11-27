@@ -3,6 +3,23 @@ import { dirname, resolve } from "node:path";
 import { defineConfig } from "vite-plus";
 
 /**
+ * Whitespace-level CSS minifier for the inlined UMD stylesheet: drops comments,
+ * collapses whitespace, removes it around `{ } ; ,` and after a declaration's
+ * `:`, and drops the last `;` in a block. Safe for our stylesheets: they have
+ * no strings or selectors where that whitespace is significant (a space after
+ * `:` only ever follows a property name).
+ */
+function minifyCss(css: string): string {
+  return css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\s+/g, " ")
+    .replace(/\s*([{};,])\s*/g, "$1")
+    .replace(/:\s+/g, ":")
+    .replace(/;}/g, "}")
+    .trim();
+}
+
+/**
  * Rolldown plugin for the UMD build. `import css from "./x.css?inline"` yields
  * the minified stylesheet as a string (src/umd.ts injects it); a plain
  * `import "./x.css"` becomes an empty module, so the build emits no CSS file.
@@ -25,9 +42,7 @@ function inlineCss() {
       if (!id.startsWith(PREFIX)) return null;
       const [mode, encoded] = id.slice(PREFIX.length).replace(/\?.*$/, "").split(":");
       if (mode !== "inline") return { code: "export {};", moduleType: "js" as const };
-      const css = (await readFile(Buffer.from(encoded!, "base64url").toString(), "utf8"))
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/\s*\n\s*/g, "");
+      const css = minifyCss(await readFile(Buffer.from(encoded!, "base64url").toString(), "utf8"));
       return { code: `export default ${JSON.stringify(css)};`, moduleType: "js" as const };
     },
   };
@@ -52,7 +67,7 @@ export default defineConfig({
       target: "es2022",
       dts: { generator: "tsgo" },
       deps: { neverBundle: [/^preact(\/|$)/] },
-      css: { fileName: "styles.css" },
+      css: { fileName: "styles.css", minify: true },
       clean: true,
     },
     // UMD for script tags and artifacts: Preact and CSS are bundled in.
@@ -61,8 +76,11 @@ export default defineConfig({
       format: "umd",
       globalName: "Resheet",
       platform: "browser",
-      target: "es2020",
+      // es2022 keeps class fields native (no helper calls); dropping comments
+      // removes the ~280 /* @__PURE__ */ annotations the JSX output carries.
+      target: "es2022",
       minify: true,
+      outputOptions: { comments: false },
       clean: false,
       deps: { alwaysBundle: [/^preact(\/|$)/], onlyBundle: [/^preact(\/|$)/] },
       outExtensions: () => ({ js: ".js" }),
