@@ -415,7 +415,7 @@ Build in this order. Each milestone ends with passing tests and a short note on 
 
 The plan assumes an answer for each of these so work can start. The owner has not confirmed them.
 
-- [ ] **Name.** Not final. The package uses the repository name, `resheet`, for now.
+- [x] **Name.** Published as `@valschr/resheet` (the unscoped `resheet` was taken on npm); the repository and the UMD global keep `resheet` / `Resheet`.
 - [ ] **Licence.** Assumed MIT.
 - [ ] **Storage format.** Assumed a JSON snapshot. The earlier idea was to store the operation list itself; a snapshot stays small while a log grows with every edit.
 - [ ] **Sort.** Assumed view-only, like a filter. The alternative is a sort that physically reorders rows, as Excel does.

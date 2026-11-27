@@ -170,10 +170,11 @@ load). Filters use the op shape (`column` letter plus one criterion).
 
 ## Packages
 
-- `resheet`: Preact component + core (peer `preact`).
-- `resheet/core`: headless only.
-- `resheet/react`: React 18+ wrapper. Bundles Preact internally and mounts the
-  Preact component into a div, so React apps install only `resheet` (peer
+- npm name: `@valschr/resheet` (the unscoped `resheet` belongs to an unrelated package).
+- `@valschr/resheet`: Preact component + core (peer `preact`).
+- `@valschr/resheet/core`: headless only.
+- `@valschr/resheet/react`: React 18+ wrapper. Bundles Preact internally and mounts the
+  Preact component into a div, so React apps install only `@valschr/resheet` (peer
   `react`). Re-exports the core API, so React users import everything from it.
 - UMD: global `Resheet`, Preact bundled, CSS injected, `Resheet.mount(el, props)`.
 - `readOnly` blocks user edits only. The `ref` handle and the handle returned by

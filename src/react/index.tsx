@@ -1,4 +1,4 @@
-// `resheet/react`: React 18+ wrapper. Preact and the UI are bundled into this
+// `@valschr/resheet/react`: React 18+ wrapper. Preact and the UI are bundled into this
 // entry; the component renders a <div> and mounts the Preact Spreadsheet into
 // it. Written without JSX so it compiles with neither JSX runtime configured.
 import {
@@ -32,7 +32,7 @@ const Inner = PreactSpreadsheet as unknown as ComponentType<
 /**
  * Spreadsheet for React. The ref gives the imperative `SpreadsheetHandle`
  * (apply, snapshot, read, undo, redo, select, focus) of the mounted sheet.
- * Import "resheet/styles.css" once in the app.
+ * Import "@valschr/resheet/styles.css" once in the app.
  */
 export const Spreadsheet: ForwardRefExoticComponent<
   SpreadsheetProps & RefAttributes<SpreadsheetHandle>

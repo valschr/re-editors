@@ -1,8 +1,28 @@
 {
-  "name": "resheet",
-  "version": "0.0.0",
-  "description": "Agent-first spreadsheet component for Preact: JSON operations, A1 addressing, Excel-style formulas.",
+  "name": "@valschr/resheet",
+  "version": "0.1.0",
+  "description": "Agent-first spreadsheet component for Preact and React: JSON operations, A1 addressing, Excel-style formulas.",
+  "keywords": [
+    "ai-agent",
+    "excel",
+    "formula",
+    "grid",
+    "json-operations",
+    "llm",
+    "preact",
+    "react",
+    "spreadsheet"
+  ],
+  "homepage": "https://valschr.github.io/resheet/",
+  "bugs": {
+    "url": "https://github.com/valschr/resheet/issues"
+  },
   "license": "MIT",
+  "author": "valschr",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/valschr/resheet.git"
+  },
   "files": [
     "dist",
     "!dist/artifact.html",

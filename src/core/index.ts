@@ -2,7 +2,7 @@
 // Must not import from ui/ or touch the DOM; it runs in Node for tests.
 
 /** Library version, kept in sync with package.json. */
-export const VERSION = "0.0.0";
+export const VERSION = "0.1.0";
 
 export {
   createWorkbook,

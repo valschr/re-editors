@@ -1,2 +1,2 @@
-// Lets TypeScript accept `import "resheet/styles.css"` without bundler CSS types.
+// Lets TypeScript accept `import "@valschr/resheet/styles.css"` without bundler CSS types.
 export {};

@@ -11,8 +11,8 @@ src/
   core/      headless model, operations, history, filter/sort, CSV, snapshot (no UI, no DOM)
   formula/   tokenizer, parser, evaluator, functions, dependency graph (no UI, no DOM)
   ui/        Preact components, selection/keyboard, icons, styles.css + chrome.css
-  react/     `resheet/react`: React 18+ wrapper that mounts the Preact UI (no JSX; React types)
-  index.ts   package entry (`resheet`): core + UI, imports both CSS files
+  react/     `@valschr/resheet/react`: React 18+ wrapper that mounts the Preact UI (no JSX; React types)
+  index.ts   package entry (`@valschr/resheet`): core + UI, imports both CSS files
   umd.ts     script-tag entry: bundles Preact, injects CSS, `mount()` returns the handle
   delegate.ts lazy SpreadsheetHandle proxy shared by react/ and umd.ts
   readme.test.ts  README must contain the current AGENT_GUIDE
@@ -31,8 +31,8 @@ assets/      README media (screenshots, demo.gif/mp4 recorded from the playgroun
 LATER.md     ideas outside v1
 ```
 
-Package entries: `resheet` (Preact peer), `resheet/core` (headless), `resheet/react`
-(Preact bundled, React peer), `resheet/styles.css` (styles.css + chrome.css), and the UMD
+Package entries (npm name `@valschr/resheet`; `resheet` is taken): `@valschr/resheet` (Preact peer), `@valschr/resheet/core` (headless), `@valschr/resheet/react`
+(Preact bundled, React peer), `@valschr/resheet/styles.css` (styles.css + chrome.css), and the UMD
 file. Both peers are optional in `peerDependenciesMeta`. JSX in the repo compiles for
 Preact; a file that needs React's JSX starts with `/** @jsxImportSource react */`.
 
@@ -43,7 +43,7 @@ Preact; a file that needs React's JSX starts with `/** @jsxImportSource react */
 - The UI never mutates the model; it builds operations and calls `workbook.apply`.
 - `apply(ops)` is atomic: validate all, then execute. Each batch records inverse ops (one undo step).
 - No `eval` or `new Function` in library code.
-- No runtime dependencies. Peers: `preact` (for `resheet`) and `react` (for `resheet/react`), both optional. Ask before adding a dev
+- No runtime dependencies. Peers: `preact` (for `@valschr/resheet`) and `react` (for `@valschr/resheet/react`), both optional. Ask before adding a dev
   dependency that is not a build, test or lint tool.
 - Preact 11 does not append `px` to numeric style values; write units explicitly.
 - Features outside the v1 list go in `LATER.md`, not in code.

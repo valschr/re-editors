@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
-// React app using `resheet/react` (imported from source here; in an app:
-// `import { Spreadsheet, createWorkbook } from "resheet/react"` and
-// `import "resheet/styles.css"`). The pragma above selects React's JSX runtime
+// React app using `@valschr/resheet/react` (imported from source here; in an app:
+// `import { Spreadsheet, createWorkbook } from "@valschr/resheet/react"` and
+// `import "@valschr/resheet/styles.css"`). The pragma above selects React's JSX runtime
 // for this file; the rest of the repository compiles JSX for Preact.
 import { StrictMode, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icon.svg" width="72" height="72" alt="">
+  <img src="https://raw.githubusercontent.com/valschr/resheet/main/assets/icon.svg" width="72" height="72" alt="">
 </p>
 
 <h1 align="center">resheet</h1>
@@ -18,10 +18,10 @@
 </p>
 
 <p align="center">
-  <a href="https://valschr.github.io/resheet/"><img src="assets/demo.gif" width="900" alt="resheet demo: a formula typed with function autocomplete, an agent filtering and sorting the sheet, a row inserted from the right-click menu, and dark mode"></a>
+  <a href="https://valschr.github.io/resheet/"><img src="https://raw.githubusercontent.com/valschr/resheet/main/assets/demo.gif" width="900" alt="resheet demo: a formula typed with function autocomplete, an agent filtering and sorting the sheet, a row inserted from the right-click menu, and dark mode"></a>
 </p>
 
-<p align="center"><sub>22 seconds, recorded from the playground. <a href="assets/demo.mp4">MP4 version</a>.</sub></p>
+<p align="center"><sub>22 seconds, recorded from the playground. <a href="https://github.com/valschr/resheet/raw/main/assets/demo.mp4">MP4 version</a>.</sub></p>
 
 ## Why resheet
 
@@ -57,7 +57,7 @@ on the same sheet at the same time.
 - Error messages that name the fix: `unknown tab "Budgte". Tabs: Budget, Q2. Did you mean "Budget"?`
 - `formulaErrors` in every result, so broken formulas surface without a second call
 - `AGENT_GUIDE` (under 400 tokens) for the system prompt, `opsSchema` / `opsToolSchema` for tool definitions
-- A headless core (`resheet/core`) that runs in Node with no DOM
+- A headless core (`@valschr/resheet/core`) that runs in Node with no DOM
 
 **For people**
 
@@ -72,8 +72,8 @@ on the same sheet at the same time.
 
 <table>
   <tr>
-    <td width="50%"><img src="assets/formulas.png" alt="Typing a formula: referenced cells are highlighted and matching functions are suggested"></td>
-    <td width="50%"><img src="assets/context-menu.png" alt="Right-click menu on a row number with insert, delete and clear actions"></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/valschr/resheet/main/assets/formulas.png" alt="Typing a formula: referenced cells are highlighted and matching functions are suggested"></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/valschr/resheet/main/assets/context-menu.png" alt="Right-click menu on a row number with insert, delete and clear actions"></td>
   </tr>
   <tr>
     <td align="center"><sub>Formula autocomplete and reference highlighting</sub></td>
@@ -82,7 +82,7 @@ on the same sheet at the same time.
 </table>
 
 <p align="center">
-  <img src="assets/dark-agent.png" width="900" alt="Dark theme with the agent console: a filter on tag &quot;open&quot; and a sort by cost applied through JSON operations">
+  <img src="https://raw.githubusercontent.com/valschr/resheet/main/assets/dark-agent.png" width="900" alt="Dark theme with the agent console: a filter on tag &quot;open&quot; and a sort by cost applied through JSON operations">
   <br><sub>Dark theme. The agent console applied a tag filter and a sort as JSON operations.</sub>
 </p>
 
@@ -97,20 +97,20 @@ Everything stays in your browser: the workbook is saved to `localStorage` after
 each change and restored on the next visit. **Reset** brings back the example.
 Workbooks above 100,000 cells are not saved (browsers cap storage at about 5 MB).
 
-Status: pre-release (`0.0.0`), not yet on npm. See [plan.md](plan.md) for the build plan.
+Status: early release (`0.1.0`) on npm as [`@valschr/resheet`](https://www.npmjs.com/package/@valschr/resheet). See [plan.md](plan.md) for the build plan.
 
 ## Quick start
 
 ### Preact
 
 ```sh
-pnpm add resheet preact
+pnpm add @valschr/resheet preact
 ```
 
 ```tsx
 import { render } from "preact";
-import { createWorkbook, Spreadsheet } from "resheet";
-import "resheet/styles.css";
+import { createWorkbook, Spreadsheet } from "@valschr/resheet";
+import "@valschr/resheet/styles.css";
 
 const workbook = createWorkbook();
 workbook.apply([
@@ -142,18 +142,18 @@ sheet the user can only view. Gate `apply` in your own code if it must not.
 
 ### React
 
-`resheet/react` is a React 18+ component that bundles Preact internally, so a
-React app installs only `resheet` (with `react` as the peer). It re-exports the
+`@valschr/resheet/react` is a React 18+ component that bundles Preact internally, so a
+React app installs only `@valschr/resheet` (with `react` as the peer). It re-exports the
 whole core API.
 
 ```sh
-pnpm add resheet
+pnpm add @valschr/resheet
 ```
 
 ```tsx
 import { useRef } from "react";
-import { createWorkbook, Spreadsheet, type SpreadsheetHandle } from "resheet/react";
-import "resheet/styles.css";
+import { createWorkbook, Spreadsheet, type SpreadsheetHandle } from "@valschr/resheet/react";
+import "@valschr/resheet/styles.css";
 
 const workbook = createWorkbook();
 
@@ -190,8 +190,8 @@ defines the global `Resheet` and fetches nothing at runtime.
 </script>
 ```
 
-- Once published, load it from jsDelivr at a pinned version:
-  `https://cdn.jsdelivr.net/npm/resheet@<version>/dist/resheet.umd.js`.
+- Load it from jsDelivr at a pinned version:
+  `https://cdn.jsdelivr.net/npm/@valschr/resheet@<version>/dist/resheet.umd.js`.
 - Until then, inline the file into the page. `vp run artifact` writes
   `dist/artifact.html`: [examples/umd.html](examples/umd.html) with the UMD
   bundle inlined, a single self-contained page that works from `file://` or as
@@ -251,10 +251,10 @@ it as `{ ops: [...] }` for a tool definition.
 
 ## Headless API
 
-`resheet/core` has no Preact and no DOM; it runs in Node.
+`@valschr/resheet/core` has no Preact and no DOM; it runs in Node.
 
 ```ts
-import { createWorkbook } from "resheet/core";
+import { createWorkbook } from "@valschr/resheet/core";
 
 const wb = createWorkbook(snapshot?);   // a WorkbookSnapshot object or JSON text
 wb.apply(ops);                          // atomic batch -> ApplyResult
@@ -367,13 +367,13 @@ font files are needed; the grid uses the host's sans font.
 
 Measured with `vp run size` (gzip level 9) on Nov 27, 2026.
 
-| File                  | Contents                                          |    Raw |    Gzip |
-| --------------------- | ------------------------------------------------- | -----: | ------: |
-| `dist/resheet.umd.js` | core + UI + Preact + CSS, minified                | 141 kB | 49.7 kB |
-| `dist/index.js`       | `resheet`: core + UI, not minified, no Preact     | 204 kB | 61.6 kB |
-| `dist/core.js`        | `resheet/core`, not minified                      | 114 kB | 36.3 kB |
-| `dist/react.js`       | `resheet/react`: core + UI + Preact, not minified | 222 kB | 67.5 kB |
-| `dist/styles.css`     | `resheet/styles.css`                              |  15 kB |  3.2 kB |
+| File                  | Contents                                                   |    Raw |    Gzip |
+| --------------------- | ---------------------------------------------------------- | -----: | ------: |
+| `dist/resheet.umd.js` | core + UI + Preact + CSS, minified                         | 141 kB | 49.7 kB |
+| `dist/index.js`       | `@valschr/resheet`: core + UI, not minified, no Preact     | 204 kB | 61.6 kB |
+| `dist/core.js`        | `@valschr/resheet/core`, not minified                      | 114 kB | 36.3 kB |
+| `dist/react.js`       | `@valschr/resheet/react`: core + UI + Preact, not minified | 222 kB | 67.5 kB |
+| `dist/styles.css`     | `@valschr/resheet/styles.css`                              |  15 kB |  3.2 kB |
 
 The ESM files are left unminified for app bundlers, which minify them. CI fails
 when the UMD file grows past 55 kB (`scripts/size.ts`).
@@ -394,12 +394,12 @@ Measured in Chromium on the demo's 50,000 rows by 50 columns sheet (Apple M1 Mac
 
 ## Examples
 
-| Path                                                                         | Run                                    |
-| ---------------------------------------------------------------------------- | -------------------------------------- |
-| [examples/demo](examples/demo) — playground with an agent console            | `pnpm exec vp run dev`                 |
-| [examples/react-demo](examples/react-demo) — React app using `resheet/react` | `pnpm exec vp dev examples/react-demo` |
-| [examples/umd.html](examples/umd.html) — single file, UMD build only         | `vp run build`, then open the file     |
-| `dist/artifact.html` — the UMD inlined into one page                         | `vp run build && vp run artifact`      |
+| Path                                                                                  | Run                                    |
+| ------------------------------------------------------------------------------------- | -------------------------------------- |
+| [examples/demo](examples/demo) — playground with an agent console                     | `pnpm exec vp run dev`                 |
+| [examples/react-demo](examples/react-demo) — React app using `@valschr/resheet/react` | `pnpm exec vp dev examples/react-demo` |
+| [examples/umd.html](examples/umd.html) — single file, UMD build only                  | `vp run build`, then open the file     |
+| `dist/artifact.html` — the UMD inlined into one page                                  | `vp run build && vp run artifact`      |
 
 ### Hosting the demo on GitHub Pages
 

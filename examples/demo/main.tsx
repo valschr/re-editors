@@ -9,7 +9,7 @@ import {
   type Workbook,
 } from "../../src/index.ts";
 import type { SpreadsheetHandle, SpreadsheetProps } from "../../src/ui/types.ts";
-// Like an app importing "resheet/styles.css" (a production build drops CSS
+// Like an app importing "@valschr/resheet/styles.css" (a production build drops CSS
 // imported only for side effects by src/index.ts).
 import "../../src/ui/styles.css";
 import "../../src/ui/chrome.css";

@@ -59,7 +59,7 @@ export default defineConfig({
   },
 
   pack: [
-    // ESM for bundlers: `resheet`, `resheet/core`, `resheet/styles.css`.
+    // ESM for bundlers: `@valschr/resheet`, `@valschr/resheet/core`, `@valschr/resheet/styles.css`.
     {
       entry: { index: "src/index.ts", core: "src/core/index.ts" },
       format: "esm",
@@ -86,8 +86,8 @@ export default defineConfig({
       outExtensions: () => ({ js: ".js" }),
       plugins: [inlineCss()],
     },
-    // `resheet/react`: Preact and the UI bundled in, React external. Styles come
-    // from `resheet/styles.css`; any CSS import becomes an empty module here.
+    // `@valschr/resheet/react`: Preact and the UI bundled in, React external. Styles come
+    // from `@valschr/resheet/styles.css`; any CSS import becomes an empty module here.
     {
       entry: { react: "src/react/index.tsx" },
       format: "esm",
