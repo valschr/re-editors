@@ -59,8 +59,29 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
-.demo-header .btn {
-  margin-left: auto;
+.demo-header .spacer {
+  flex: 1;
+}
+
+a.btn {
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+
+.demo-save {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.demo-save.warn {
+  color: var(--destructive);
 }
 
 .muted {
@@ -191,6 +212,13 @@ details summary {
 }
 
 @media (max-width: 800px) {
+  .demo-header {
+    flex-wrap: wrap;
+  }
+  .demo-save {
+    order: 10;
+    margin-left: 0;
+  }
   .demo-main {
     flex-direction: column;
   }

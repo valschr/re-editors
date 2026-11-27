@@ -17,7 +17,8 @@ src/
   delegate.ts lazy SpreadsheetHandle proxy shared by react/ and umd.ts
   readme.test.ts  README must contain the current AGENT_GUIDE
 examples/
-  demo/        Vite playground with an agent console (`vp run dev`)
+  demo/        Vite playground with an agent console (`vp run dev`); saves to localStorage
+               and is published to GitHub Pages (`vp run demo:build` -> site/)
   react-demo/  React app using src/react (`vp dev examples/react-demo`); JSX via per-file pragma
   umd.html     single-file page using dist/resheet.umd.js (works from file://)
 scripts/
@@ -26,6 +27,7 @@ scripts/
   pack-check.ts     `pnpm pack` into a temp dir; checks files, exports targets, peer deps
   artifact-page.ts  writes dist/artifact.html (umd.html with the bundle inlined)
   readme-guide.ts   writes AGENT_GUIDE into README.md between markers
+assets/      README media (screenshots, demo.gif/mp4 recorded from the playground)
 LATER.md     ideas outside v1
 ```
 
@@ -56,6 +58,7 @@ Preact; a file that needs React's JSX starts with `/** @jsxImportSource react */
 | `vp check --fix`      | Same, applying fixes                                                  |
 | `vp test`             | Vitest: `core` project in Node, `ui` project (ui, react) in happy-dom |
 | `vp run dev`          | Playground at examples/demo                                           |
+| `vp run demo:build`   | Static playground in site/ (deployed by .github/workflows/pages.yml)  |
 | `vp run build`        | `vp pack`: ESM + types + styles.css, react.js, and the UMD bundle     |
 | `vp run smoke:umd`    | Mount the built UMD file in a DOM and drive it through the handle     |
 | `vp run size`         | Gzip sizes; fails if the UMD bundle exceeds 50 kB                     |

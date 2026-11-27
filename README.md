@@ -1,21 +1,103 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<p align="center">
+  <img src="assets/icon.svg" width="72" height="72" alt="">
+</p>
 
-# resheet
+<h1 align="center">resheet</h1>
 
-An agent-first spreadsheet component. AI agents edit it with JSON operations
-(A1 addressing, Excel-style formulas); people edit it like a normal
-spreadsheet. A headless core does all the work, a small Preact UI renders it,
-and the same package works in Preact, React, a plain `<script>` tag and an
-HTML artifact.
+<p align="center">
+  <strong>An agent-first spreadsheet component.</strong><br>
+  AI agents edit it with JSON operations; people edit it like any spreadsheet.<br>
+  Preact, React, a plain <code>&lt;script&gt;</code> tag or an HTML artifact. Zero runtime dependencies.
+</p>
 
-- Values: text, numbers, booleans, formulas, tags (coloured chips)
-- About 40 Excel functions plus `HASTAG` / `COUNTTAG`, cross-tab references
-- Tabs, filters, view-only sort, bold / italic / strikethrough, CSV
-- Keyboard editing, copy and paste as TSV, undo and redo
-- Virtualized grid for about 50,000 rows by 50 columns
-- Zero runtime dependencies
+<p align="center">
+  <a href="https://OWNER.github.io/resheet/"><strong>Live demo</strong></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#operations">Operations</a> ·
+  <a href="#agent-guide">Agent guide</a>
+</p>
 
-Status: pre-release (`0.0.0`), not yet on npm. See [plan.md](plan.md).
+<p align="center">
+  <a href="https://OWNER.github.io/resheet/"><img src="assets/demo.gif" width="900" alt="resheet demo: a formula typed with function autocomplete, an agent filtering and sorting the sheet, a row inserted from the right-click menu, and dark mode"></a>
+</p>
+
+<p align="center"><sub>22 seconds, recorded from the playground. <a href="assets/demo.mp4">MP4 version</a>.</sub></p>
+
+## Why resheet
+
+Most spreadsheet components are built for people and bolt an API on later.
+resheet starts from the other side: a headless core that an AI agent drives
+with small, validated JSON operations (`set`, `insertRows`, `filter`, …) in A1
+notation, with Excel-style formulas and error messages written for a model to
+act on. The UI is a thin, fast layer on top, so a person and an agent can work
+on the same sheet at the same time.
+
+```json
+[
+  {
+    "op": "set",
+    "tab": "Budget",
+    "range": "A1",
+    "values": [
+      ["Item", "Cost"],
+      ["Rent", 1200],
+      ["Food", 450]
+    ]
+  },
+  { "op": "set", "tab": "Budget", "range": "B4", "values": [["=SUM(B2:B3)"]] },
+  { "op": "format", "tab": "Budget", "range": "A1:B1", "bold": true }
+]
+```
+
+## Features
+
+**For agents**
+
+- JSON operations applied as one atomic, undoable batch; invalid batches change nothing
+- Error messages that name the fix: `unknown tab "Budgte". Tabs: Budget, Q2. Did you mean "Budget"?`
+- `formulaErrors` in every result, so broken formulas surface without a second call
+- `AGENT_GUIDE` (under 400 tokens) for the system prompt, `opsSchema` / `opsToolSchema` for tool definitions
+- A headless core (`resheet/core`) that runs in Node with no DOM
+
+**For people**
+
+- Text, numbers, booleans, formulas and tags (coloured chips)
+- 42 Excel functions (plus an `AVG` alias) and `HASTAG` / `COUNTTAG`, cross-tab references, function autocomplete
+- Keyboard editing, click-to-reference while typing a formula, copy and paste as TSV
+- Right-click menus for rows, columns and cells; tabs; filters and view-only sort
+- Bold, italic, strikethrough, column resizing, undo and redo
+- CSV import and export, Excel (`.xlsx`) export
+- Virtualized grid for 50,000 rows by 50 columns
+- Light and dark themes that follow shadcn/ui CSS variables
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/formulas.png" alt="Typing a formula: referenced cells are highlighted and matching functions are suggested"></td>
+    <td width="50%"><img src="assets/context-menu.png" alt="Right-click menu on a row number with insert, delete and clear actions"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Formula autocomplete and reference highlighting</sub></td>
+    <td align="center"><sub>Right-click menu on a row</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="assets/dark-agent.png" width="900" alt="Dark theme with the agent console: a filter on tag &quot;open&quot; and a sort by cost applied through JSON operations">
+  <br><sub>Dark theme. The agent console applied a tag filter and a sort as JSON operations.</sub>
+</p>
+
+## Try it
+
+The [live demo](https://OWNER.github.io/resheet/) is the playground from [examples/demo](examples/demo):
+a task tracker and a budget with tags, formulas and a cross-tab reference, next
+to an agent console where you can paste operation batches, read ranges, view the
+snapshot and load 50,000 rows.
+
+Everything stays in your browser: the workbook is saved to `localStorage` after
+each change and restored on the next visit. **Reset** brings back the example.
+Workbooks above 100,000 cells are not saved (browsers cap storage at about 5 MB).
+
+Status: pre-release (`0.0.0`), not yet on npm. See [plan.md](plan.md) for the build plan.
 
 ## Quick start
 
@@ -287,18 +369,14 @@ Measured with `vp run size` (gzip level 9) on Nov 27, 2026.
 
 | File                  | Contents                                          |    Raw |    Gzip |
 | --------------------- | ------------------------------------------------- | -----: | ------: |
-| `dist/resheet.umd.js` | core + UI + Preact + CSS, minified                | 132 kB | 46.3 kB |
-| `dist/index.js`       | `resheet`: core + UI, not minified, no Preact     | 188 kB | 56.5 kB |
-| `dist/core.js`        | `resheet/core`, not minified                      | 105 kB | 33.0 kB |
-| `dist/react.js`       | `resheet/react`: core + UI + Preact, not minified | 206 kB | 62.4 kB |
+| `dist/resheet.umd.js` | core + UI + Preact + CSS, minified                | 141 kB | 49.7 kB |
+| `dist/index.js`       | `resheet`: core + UI, not minified, no Preact     | 204 kB | 61.6 kB |
+| `dist/core.js`        | `resheet/core`, not minified                      | 114 kB | 36.3 kB |
+| `dist/react.js`       | `resheet/react`: core + UI + Preact, not minified | 222 kB | 67.5 kB |
 | `dist/styles.css`     | `resheet/styles.css`                              |  15 kB |  3.2 kB |
 
-The plan's goal was under 40 kB gzipped for core plus UI, with the UI framework
-external. Measured that way (minified, Preact external), core plus UI is
-**38.3 kB** of JavaScript, plus 3.2 kB of CSS. The self-contained UMD file adds
-Preact (about 4.5 kB) and comes to 46.7 kB. CI fails when the UMD file grows past
-50 kB (`scripts/size.ts`). The ESM files are left unminified for app bundlers,
-which minify them.
+The ESM files are left unminified for app bundlers, which minify them. CI fails
+when the UMD file grows past 50 kB (`scripts/size.ts`).
 
 ## Performance
 
@@ -318,10 +396,17 @@ Measured in Chromium on the demo's 50,000 rows by 50 columns sheet (Apple M1 Mac
 
 | Path                                                                         | Run                                    |
 | ---------------------------------------------------------------------------- | -------------------------------------- |
-| [examples/demo](examples/demo) — playground with an agent console            | `pnpm exec vp dev examples/demo`       |
+| [examples/demo](examples/demo) — playground with an agent console            | `pnpm exec vp run dev`                 |
 | [examples/react-demo](examples/react-demo) — React app using `resheet/react` | `pnpm exec vp dev examples/react-demo` |
 | [examples/umd.html](examples/umd.html) — single file, UMD build only         | `vp run build`, then open the file     |
 | `dist/artifact.html` — the UMD inlined into one page                         | `vp run build && vp run artifact`      |
+
+### Hosting the demo on GitHub Pages
+
+`vp run demo:build` writes the playground to `site/` as static files with
+relative paths, so it works under any sub-path. The
+[Pages workflow](.github/workflows/pages.yml) builds and publishes it on every
+push to `main`. Enable it once under **Settings → Pages → Source: GitHub Actions**.
 
 ## Development
 
@@ -333,6 +418,7 @@ pnpm install
 pnpm exec vp check             # format, lint, type check
 pnpm exec vp test              # unit and component tests (Node + happy-dom)
 pnpm exec vp run dev           # playground at examples/demo
+pnpm exec vp run demo:build    # static playground in site/ (GitHub Pages)
 pnpm exec vp run build         # dist/: ESM, types, styles.css, react.js, resheet.umd.js
 pnpm exec vp run smoke:umd     # mount the UMD bundle and drive it like an agent
 pnpm exec vp run size          # gzip size report; fails above the UMD limit

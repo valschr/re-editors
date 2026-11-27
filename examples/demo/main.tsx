@@ -1,5 +1,5 @@
 import { render, type ComponentType, type Ref } from "preact";
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   AGENT_GUIDE,
   createWorkbook,
@@ -9,6 +9,10 @@ import {
   type Workbook,
 } from "../../src/index.ts";
 import type { SpreadsheetHandle, SpreadsheetProps } from "../../src/ui/types.ts";
+// Like an app importing "resheet/styles.css" (a production build drops CSS
+// imported only for side effects by src/index.ts).
+import "../../src/ui/styles.css";
+import "../../src/ui/chrome.css";
 import "./demo.css";
 import { SEED } from "./seed.ts";
 
@@ -60,6 +64,93 @@ function seededWorkbook(): Workbook {
   return wb;
 }
 
+// ------------------------------------------------ browser persistence
+// The workbook is saved as a snapshot in localStorage after every change, so
+// the hosted demo keeps edits across reloads. Nothing leaves the browser.
+
+const STORE = "resheet-demo:workbook:v1";
+const THEME = "resheet-demo:theme";
+
+function storage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null; // blocked (private mode, sandboxed frame)
+  }
+}
+
+function initialWorkbook(): { wb: Workbook; restored: boolean } {
+  const saved = storage()?.getItem(STORE);
+  if (saved) {
+    try {
+      return { wb: createWorkbook(saved), restored: true };
+    } catch (e) {
+      console.warn("Saved workbook could not be loaded; starting fresh.", e);
+    }
+  }
+  return { wb: seededWorkbook(), restored: false };
+}
+
+type SaveState = "restored" | "fresh" | "saved" | "too-large" | "unavailable";
+
+/**
+ * Above this many cells autosave pauses: serialising millions of cells after
+ * every edit stalls the page, and browsers cap localStorage at about 5 MB.
+ */
+const SAVE_MAX_CELLS = 100_000;
+
+function cellCount(wb: Workbook): number {
+  let n = 0;
+  for (const sheet of wb.state.sheets) for (const row of sheet.rows.values()) n += row.size;
+  return n;
+}
+
+const SAVE_TEXT: Record<SaveState, string> = {
+  restored: "Restored from this browser",
+  fresh: "Changes are saved in this browser",
+  saved: "Saved in this browser",
+  "too-large": "Too large to save: changes are not kept",
+  unavailable: "Browser storage is unavailable",
+};
+
+/** Saves a snapshot shortly after each change; stops when storage is full. */
+function useAutosave(wb: Workbook, initial: SaveState): SaveState {
+  const [state, setState] = useState<SaveState>(storage() ? initial : "unavailable");
+  useEffect(() => {
+    const store = storage();
+    if (!store) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let full = false;
+    const save = () => {
+      if (cellCount(wb) > SAVE_MAX_CELLS) {
+        full = true;
+        setState("too-large");
+        return;
+      }
+      try {
+        store.setItem(STORE, JSON.stringify(wb.snapshot()));
+        full = false;
+        setState("saved");
+      } catch {
+        // Quota exceeded: the last good copy stays; retried after the next change.
+        full = true;
+        setState("too-large");
+      }
+    };
+    const off = wb.subscribe(() => {
+      clearTimeout(timer);
+      timer = setTimeout(save, full ? 2000 : 400);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [wb]);
+  return state;
+}
+
+const REPO_URL = import.meta.env.VITE_REPO_URL ?? "";
+
 const json = (v: unknown, max = 20_000) => {
   const text = JSON.stringify(v, null, 2) ?? "undefined";
   return text.length > max
@@ -68,7 +159,9 @@ const json = (v: unknown, max = 20_000) => {
 };
 
 function App() {
-  const wb = useMemo(seededWorkbook, []);
+  const init = useMemo(initialWorkbook, []);
+  const wb = init.wb;
+  const saveState = useAutosave(wb, init.restored ? "restored" : "fresh");
   const ref = useRef<SpreadsheetHandle>(null);
   // The ref is the agent surface; the workbook is the same object underneath.
   const target = () => ref.current ?? wb;
@@ -76,7 +169,12 @@ function App() {
   const [ops, setOps] = useState(json(EXAMPLES["Set values"]));
   const [output, setOutput] = useState<{ text: string; error: boolean } | null>(null);
   const [range, setRange] = useState("Budget!A1:F7");
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(() => {
+    const t = storage()?.getItem(THEME);
+    const on = t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.classList.toggle("dark", on);
+    return on;
+  });
 
   const show = (value: unknown, error = false) => setOutput({ text: json(value), error });
   const run = (list: Op[]) => {
@@ -126,7 +224,21 @@ function App() {
   const toggleDark = () => {
     const next = !dark;
     document.documentElement.classList.toggle("dark", next);
+    try {
+      storage()?.setItem(THEME, next ? "dark" : "light");
+    } catch {
+      // ignore
+    }
     setDark(next);
+  };
+  const reset = () => {
+    if (!confirm("Discard your changes and restore the example workbook?")) return;
+    try {
+      storage()?.removeItem(STORE);
+    } catch {
+      // ignore
+    }
+    location.reload();
   };
 
   return (
@@ -134,9 +246,25 @@ function App() {
       <header class="demo-header">
         <strong>resheet</strong>
         <span class="muted">playground</span>
+        <span
+          class={`demo-save${saveState === "too-large" || saveState === "unavailable" ? " warn" : ""}`}
+          role="status"
+          title="The workbook is stored in this browser's localStorage. Nothing is uploaded."
+        >
+          {SAVE_TEXT[saveState]}
+        </span>
+        <span class="spacer" />
+        <button class="btn" onClick={reset} title="Discard changes and restore the example">
+          Reset
+        </button>
         <button class="btn" onClick={toggleDark}>
           {dark ? "Light mode" : "Dark mode"}
         </button>
+        {REPO_URL && (
+          <a class="btn" href={REPO_URL} target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+        )}
       </header>
       <main class="demo-main">
         <section class="demo-sheet">
