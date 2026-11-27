@@ -19,6 +19,7 @@ const OPS = [
   "clearFilter",
   "sort",
   "setTagColor",
+  "freeze",
 ];
 
 interface Branch {

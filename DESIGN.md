@@ -157,6 +157,40 @@ load). Filters use the op shape (`column` letter plus one criterion).
   `CompressionStream("deflate-raw")` and stored uncompressed where it is missing.
 - Filter and sort are view state and are not exported.
 
+## Number formats
+
+- A cell's number format is `style.numFmt: { kind, decimals?, currency? }` with
+  kind `number | percent | currency | date | datetime | time`. No `numFmt` means
+  "general" (the default display, `formatComputed`). It is display only: values,
+  formulas, filters, sort and CSV keep using the raw value.
+- `format` op: `numberFormat: "general"` removes it; another kind replaces it with
+  `{ kind, decimals?, currency? }` (defaults are not stored). `decimals` (0-10)
+  and `currency` (3 uppercase letters) without `numberFormat` adjust each cell's
+  current format: `decimals` turns a general cell into `number`, leaves date and
+  time formats alone; `currency` turns the cell into `currency`, keeping the
+  decimals of a number/percent format. Contradictions (`general` with decimals,
+  `currency` with another kind, `decimals` with a date kind) are shape errors.
+  Applies to empty cells too (a style-only cell, input `""`).
+- `formatValue(value, fmt?, locale?)`: number/percent/currency use
+  `Intl.NumberFormat` (default decimals 2/0/2, `locale` undefined = host
+  locale); date/datetime/time read the number as an Excel serial and render
+  `yyyy-mm-dd`, `yyyy-mm-dd hh:mm`, `hh:mm` without the locale (deterministic),
+  rounded to the minute. Negative or past-9999 serials fall back to general.
+- UI input only: `parseTypedInputFormatted` reads `$1,200.50`, `€5`, `£3`,
+  `1,200 €` (USD/EUR/GBP, 2 decimals), `12.5%` (percent, typed decimals),
+  `2026-12-20`, `2026-12-20 14:30` and `14:30` into a number plus the format to
+  set. Op values are never converted: a JSON string stays text.
+- Excel export writes custom `numFmts` (`#,##0.00`, `0.0%`, `"€"#,##0.00`,
+  `yyyy-mm-dd`, ...) and one `cellXfs` entry per font + format combination in use.
+
+## Freeze panes
+
+- `Sheet.frozenRows` / `frozenCols` (default 0) count from the top/left. The
+  `freeze` op sets either or both (`rows` 0-1000, `cols` 0-50, at most the sheet
+  size; 0 unfreezes, an omitted field is unchanged) and is undoable.
+- Inserting or deleting rows/columns keeps the counts, clamped to the new sheet
+  size. Snapshots write them only when > 0. Excel export writes a frozen pane.
+
 ## UI input conversion
 
 - Committing a formula from the UI appends any missing `)` (outside quotes), as

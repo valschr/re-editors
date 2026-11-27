@@ -11,6 +11,7 @@ import {
   isError,
   isFormula,
   isTags,
+  type NumFmt,
   type Sheet,
   type WorkbookState,
 } from "./model.ts";
@@ -65,11 +66,59 @@ function sheetNames(sheets: readonly Sheet[]): string[] {
   });
 }
 
-const styleIndex = (c: Cell) =>
-  (c.style?.bold ? 1 : 0) | (c.style?.italic ? 2 : 0) | (c.style?.strike ? 4 : 0);
+const CURRENCY_SYMBOL: Record<string, string> = { USD: "$", EUR: "€", GBP: "£", JPY: "¥" };
 
-function cellXml(ref: string, cell: Cell): string {
-  const s = styleIndex(cell);
+/** Excel number format code for a number format. */
+export function excelNumFmt(fmt: NumFmt): string {
+  const d = fmt.decimals ?? (fmt.kind === "percent" ? 0 : 2);
+  const dec = d > 0 ? `.${"0".repeat(d)}` : "";
+  switch (fmt.kind) {
+    case "number":
+      return `#,##0${dec}`;
+    case "percent":
+      return `0${dec}%`;
+    case "currency": {
+      const code = fmt.currency ?? "USD";
+      return `"${CURRENCY_SYMBOL[code] ?? `${code} `}"#,##0${dec}`;
+    }
+    case "date":
+      return "yyyy-mm-dd";
+    case "datetime":
+      return "yyyy-mm-dd hh:mm";
+    case "time":
+      return "hh:mm";
+  }
+}
+
+/**
+ * Cell formats (cellXfs) in use: font variant (bold/italic/strike bits) plus
+ * number format, numbered as they are first met. Index 0 is the default.
+ */
+class StyleTable {
+  /** Format code -> numFmtId (custom ids start at 164). */
+  fmts = new Map<string, number>();
+  /** "font|numFmtId" -> xf index. */
+  xfs = new Map<string, number>([["0|0", 0]]);
+
+  index(c: Cell): number {
+    const s = c.style;
+    if (!s) return 0;
+    const font = (s.bold ? 1 : 0) | (s.italic ? 2 : 0) | (s.strike ? 4 : 0);
+    let fmtId = 0;
+    if (s.numFmt) {
+      const code = excelNumFmt(s.numFmt);
+      fmtId = this.fmts.get(code) ?? 164 + this.fmts.size;
+      this.fmts.set(code, fmtId);
+    }
+    const key = `${font}|${fmtId}`;
+    let i = this.xfs.get(key);
+    if (i === undefined) this.xfs.set(key, (i = this.xfs.size));
+    return i;
+  }
+}
+
+function cellXml(ref: string, cell: Cell, styles: StyleTable): string {
+  const s = styles.index(cell);
   const sa = s ? ` s="${s}"` : "";
   const v = cellValue(cell);
   const f = isFormula(cell.input) ? excelFormula(cell.input as string) : null;
@@ -90,47 +139,63 @@ function cellXml(ref: string, cell: Cell): string {
 /** Column width in Excel characters for a width in pixels. */
 const chars = (px: number) => Math.max(0, Math.round(((px - 5) / 7) * 100) / 100);
 
-function sheetXml(sheet: Sheet, active: boolean): string {
+function sheetXml(sheet: Sheet, active: boolean, styles: StyleTable): string {
   const cols = Object.entries(sheet.colWidths)
     .map(([c, w]) => [Number(c), w] as const)
     .sort((a, b) => a[0] - b[0])
     .map(([c, w]) => `<col min="${c + 1}" max="${c + 1}" width="${chars(w)}" customWidth="1"/>`)
     .join("");
+  const { frozenRows: fr, frozenCols: fc } = sheet;
+  const pane =
+    fr || fc
+      ? `<pane${fc ? ` xSplit="${fc}"` : ""}${fr ? ` ySplit="${fr}"` : ""}` +
+        ` topLeftCell="${formatCellAddress({ row: fr, col: fc })}"` +
+        ` activePane="${fr && fc ? "bottomRight" : fr ? "bottomLeft" : "topRight"}" state="frozen"/>`
+      : "";
   const rows: string[] = [];
   for (const r of [...sheet.rows.keys()].sort((a, b) => a - b)) {
     const row = sheet.rows.get(r)!;
     const cells = [...row.keys()]
       .sort((a, b) => a - b)
-      .map((c) => cellXml(formatCellAddress({ row: r, col: c }), row.get(c)!));
+      .map((c) => cellXml(formatCellAddress({ row: r, col: c }), row.get(c)!, styles));
     rows.push(`<row r="${r + 1}">${cells.join("")}</row>`);
   }
   return (
     `${HEAD}<worksheet xmlns="${MAIN}" xmlns:r="${REL}">` +
-    `<sheetViews><sheetView workbookViewId="0"${active ? ' tabSelected="1"' : ""}/></sheetViews>` +
+    `<sheetViews><sheetView workbookViewId="0"${active ? ' tabSelected="1"' : ""}${pane ? `>${pane}</sheetView>` : "/>"}</sheetViews>` +
     `<sheetFormatPr defaultRowHeight="15" defaultColWidth="${chars(DEFAULT_COL_WIDTH)}"/>` +
     (cols ? `<cols>${cols}</cols>` : "") +
     `<sheetData>${rows.join("")}</sheetData></worksheet>`
   );
 }
 
-function stylesXml(): string {
+function stylesXml(styles: StyleTable): string {
   const fonts = Array.from(
     { length: 8 },
     (_, i) =>
       `<font>${i & 1 ? "<b/>" : ""}${i & 2 ? "<i/>" : ""}${i & 4 ? "<strike/>" : ""}` +
       `<sz val="11"/><name val="Calibri"/><family val="2"/></font>`,
   ).join("");
-  const xfs = Array.from(
-    { length: 8 },
-    (_, i) =>
-      `<xf numFmtId="0" fontId="${i}" fillId="0" borderId="0" xfId="0"${i ? ' applyFont="1"' : ""}/>`,
-  ).join("");
+  const xfs = [...styles.xfs.keys()]
+    .map((key) => {
+      const [font, fmt] = key.split("|");
+      return (
+        `<xf numFmtId="${fmt}" fontId="${font}" fillId="0" borderId="0" xfId="0"` +
+        `${font !== "0" ? ' applyFont="1"' : ""}${fmt !== "0" ? ' applyNumberFormat="1"' : ""}/>`
+      );
+    })
+    .join("");
+  const fmts = [...styles.fmts]
+    .map(([code, id]) => `<numFmt numFmtId="${id}" formatCode="${esc(code)}"/>`)
+    .join("");
   return (
-    `${HEAD}<styleSheet xmlns="${MAIN}"><fonts count="8">${fonts}</fonts>` +
+    `${HEAD}<styleSheet xmlns="${MAIN}">` +
+    (fmts ? `<numFmts count="${styles.fmts.size}">${fmts}</numFmts>` : "") +
+    `<fonts count="8">${fonts}</fonts>` +
     `<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>` +
     `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
     `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-    `<cellXfs count="8">${xfs}</cellXfs>` +
+    `<cellXfs count="${styles.xfs.size}">${xfs}</cellXfs>` +
     `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
   );
 }
@@ -145,6 +210,10 @@ export function xlsxParts(state: Readonly<WorkbookState>): [string, string][] {
   );
   const ws = (i: number) => `xl/worksheets/sheet${i + 1}.xml`;
   const ct = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+  const styles = new StyleTable();
+  const sheetParts = sheets.map(
+    (s, i) => [ws(i), sheetXml(s, i === activeIdx, styles)] as [string, string],
+  );
   return [
     [
       "[Content_Types].xml",
@@ -182,8 +251,8 @@ export function xlsxParts(state: Readonly<WorkbookState>): [string, string][] {
           .join("") +
         `<Relationship Id="rId${sheets.length + 1}" Type="${REL}/styles" Target="styles.xml"/></Relationships>`,
     ],
-    ["xl/styles.xml", stylesXml()],
-    ...sheets.map((s, i) => [ws(i), sheetXml(s, i === activeIdx)] as [string, string]),
+    ["xl/styles.xml", stylesXml(styles)],
+    ...sheetParts,
   ];
 }
 

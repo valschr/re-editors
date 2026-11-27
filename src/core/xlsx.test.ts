@@ -98,7 +98,54 @@ describe("xlsx export", () => {
     expect(files.get("xl/worksheets/sheet2.xml")).toContain(
       '<c r="A1"><f>Sheet1!B4/2</f><v>825</v></c>',
     );
-    expect(files.get("xl/styles.xml")).toContain('<cellXfs count="8">');
+    expect(files.get("xl/styles.xml")).toContain('<cellXfs count="2">');
+    expect(files.get("xl/styles.xml")).not.toContain("<numFmts");
+  });
+
+  test("number formats become numFmts and font + format combinations become cellXfs", () => {
+    const wb = createWorkbook();
+    const res = wb.apply([
+      { op: "set", range: "A1", values: [[1200.5, 0.125, 9.99, 46376, 46376.6, 0.6, 3, 4]] },
+      { op: "format", range: "A1", numberFormat: "number", decimals: 1 },
+      { op: "format", range: "B1", numberFormat: "percent", decimals: 2 },
+      { op: "format", range: "C1", numberFormat: "currency", currency: "EUR" },
+      { op: "format", range: "D1", numberFormat: "date" },
+      { op: "format", range: "E1", numberFormat: "datetime" },
+      { op: "format", range: "F1", numberFormat: "time", bold: true },
+      { op: "format", range: "G1", numberFormat: "currency", decimals: 0 },
+      { op: "format", range: "H1", numberFormat: "currency", currency: "CHF", italic: true },
+      { op: "format", range: "A2", bold: true },
+      { op: "format", range: "B2", numberFormat: "number", decimals: 1, bold: true },
+      { op: "freeze", rows: 1, cols: 2 },
+    ]);
+    expect(res.ok).toBe(true);
+    const parts = new Map(xlsxParts(wb.state));
+    const styles = parts.get("xl/styles.xml")!;
+    const fmts = [
+      "#,##0.0",
+      "0.00%",
+      "&quot;€&quot;#,##0.00",
+      "yyyy-mm-dd",
+      "yyyy-mm-dd hh:mm",
+      "hh:mm",
+      "&quot;$&quot;#,##0",
+      "&quot;CHF &quot;#,##0.00",
+    ];
+    expect(styles).toContain(
+      `<numFmts count="8">${fmts.map((f, i) => `<numFmt numFmtId="${164 + i}" formatCode="${f}"/>`).join("")}</numFmts>`,
+    );
+    expect(styles).toContain('<cellXfs count="11">');
+    expect(styles).toContain(
+      '<xf numFmtId="169" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/>',
+    );
+    const s1 = parts.get("xl/worksheets/sheet1.xml")!;
+    expect(s1).toContain('<c r="A1" s="1"><v>1200.5</v></c>');
+    expect(s1).toContain('<c r="F1" s="6"><v>0.6</v></c>');
+    expect(s1).toContain('<c r="A2" s="9"/>');
+    expect(s1).toContain('<c r="B2" s="10"/>'); // bold + the format A1 uses: a new combination
+    expect(s1).toContain(
+      '<pane xSplit="2" ySplit="1" topLeftCell="C2" activePane="bottomRight" state="frozen"/>',
+    );
   });
 
   test("stores entries uncompressed when compressing does not help", async () => {

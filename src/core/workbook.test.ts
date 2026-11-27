@@ -209,6 +209,52 @@ describe("snapshot", () => {
     expect(budget.cells!.A1).toEqual({ input: "Item", style: { bold: true } });
     expect(budget.filters).toEqual([{ column: "C", hasTag: "open" }]);
   });
+  test("number formats and frozen panes round-trip", () => {
+    const wb = createWorkbook();
+    ok(wb, [
+      { op: "set", range: "A1", values: [[0.25, 46376]] },
+      { op: "format", range: "A1", numberFormat: "percent", decimals: 1, bold: true },
+      { op: "format", range: "B1:C1", numberFormat: "currency", currency: "EUR" },
+      { op: "freeze", rows: 2, cols: 1 },
+    ]);
+    const snap = wb.snapshot();
+    const sheet = snap.sheets[0]!;
+    expect(sheet.cells).toEqual({
+      A1: { input: 0.25, style: { bold: true, numFmt: { kind: "percent", decimals: 1 } } },
+      B1: { input: 46376, style: { numFmt: { kind: "currency", currency: "EUR" } } },
+      C1: { input: "", style: { numFmt: { kind: "currency", currency: "EUR" } } },
+    });
+    expect(sheet).toMatchObject({ frozenRows: 2, frozenCols: 1 });
+    const wb2 = createWorkbook(JSON.parse(JSON.stringify(snap)) as WorkbookSnapshot);
+    expect(wb2.snapshot()).toEqual(snap);
+    expect([wb2.activeSheet.frozenRows, wb2.activeSheet.frozenCols]).toEqual([2, 1]);
+    // Snapshots do not share objects with the state.
+    (sheet.cells!.A1 as { style: { numFmt: { decimals: number } } }).style.numFmt.decimals = 9;
+    expect(wb.read("A1").styles.A1!.numFmt).toEqual({ kind: "percent", decimals: 1 });
+    // Unfrozen sheets write no freeze fields.
+    expect(createWorkbook().snapshot().sheets[0]).not.toHaveProperty("frozenRows");
+  });
+  test("invalid number formats and freeze counts in snapshots", () => {
+    const load = (sheet: object) => () =>
+      fromSnapshot({ version: 1, sheets: [{ name: "A", ...sheet }] });
+    expect(load({ cells: { A1: { input: 1, style: { numFmt: { kind: "money" } } } } })).toThrow(
+      /sheets\[0\]\.cells\["A1"\]\.style\.numFmt must be like/,
+    );
+    expect(
+      load({ cells: { A1: { input: 1, style: { numFmt: { kind: "number", decimals: 12 } } } } }),
+    ).toThrow("decimals must be a whole number from 0 to 10");
+    expect(load({ frozenRows: -1 })).toThrow(
+      "sheets[0].frozenRows must be a whole number from 0 to 1000",
+    );
+    expect(load({ frozenCols: 51 })).toThrow(
+      "sheets[0].frozenCols must be a whole number from 0 to 50",
+    );
+    const state = fromSnapshot({
+      version: 1,
+      sheets: [{ name: "A", rowCount: 3, frozenRows: 10 }],
+    });
+    expect(state.sheets[0]!.frozenRows).toBe(3);
+  });
   test("minimal snapshot loads with defaults", () => {
     const state = fromSnapshot({
       version: 1,

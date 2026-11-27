@@ -1,6 +1,6 @@
 // JSON Schema (draft 2020-12) for the operations array, usable as a tool input_schema.
 
-import { TAG_COLORS } from "./model.ts";
+import { NUM_FMT_KINDS, TAG_COLORS } from "./model.ts";
 
 const tab = { type: "string", description: "Sheet name; defaults to the active sheet." } as const;
 const range = {
@@ -72,12 +72,29 @@ const opsArray = {
       op("clear", "Remove values and styles in range.", { range }, ["range"]),
       op(
         "format",
-        "Set style flags on range; false removes one.",
+        "Set style flags (false removes one) and the number format on range.",
         {
           range,
           bold: { type: "boolean" },
           italic: { type: "boolean" },
           strike: { type: "boolean" },
+          numberFormat: {
+            enum: ["general", ...NUM_FMT_KINDS],
+            description:
+              'How numbers display; "general" removes the format. Dates and times are serial numbers.',
+          },
+          decimals: {
+            type: "integer",
+            minimum: 0,
+            maximum: 10,
+            description:
+              "Decimals for number (default 2), percent (0) and currency (2). Without numberFormat it adjusts the current format.",
+          },
+          currency: {
+            type: "string",
+            pattern: "^[A-Z]{3}$",
+            description: 'ISO 4217 code, e.g. "EUR"; default "USD". Implies currency.',
+          },
         },
         ["range"],
       ),
@@ -150,6 +167,18 @@ const opsArray = {
         { tag: { type: "string" }, color: { enum: TAG_COLORS } },
         ["tag", "color"],
       ),
+      {
+        ...op(
+          "freeze",
+          "Freeze rows at the top and/or columns at the left of the sheet; 0 unfreezes, an omitted field is unchanged.",
+          {
+            rows: { type: "integer", minimum: 0, maximum: 1000, description: "Rows frozen." },
+            cols: { type: "integer", minimum: 0, maximum: 50, description: "Columns frozen." },
+          },
+          [],
+        ),
+        anyOf: [{ required: ["rows"] }, { required: ["cols"] }],
+      },
     ],
   },
 } as const;

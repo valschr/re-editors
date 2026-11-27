@@ -18,6 +18,7 @@ import {
   type Cell,
   type CellInput,
   type CellStyle,
+  copyStyle,
   type Computed,
   cellValue,
   createSheet,
@@ -315,7 +316,7 @@ export function createWorkbook(
         const v = cellValue(cell);
         vr.push(v);
         ir.push(cell && cell.input !== "" ? cell.input : null);
-        if (cell?.style) styles[formatCellAddress({ row, col })] = { ...cell.style };
+        if (cell?.style) styles[formatCellAddress({ row, col })] = copyStyle(cell.style);
         if (cell && isError(v) && isFormula(cell.input))
           errors.push(formulaError(formatCellAddress({ row, col }), v));
       }

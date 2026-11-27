@@ -28,6 +28,9 @@ import {
   findSheet,
   getCell,
   isFormula,
+  NUM_FMT_KINDS,
+  type NumFmt,
+  type NumFmtKind,
   type Scalar,
   type Sheet,
   type StoredInput,
@@ -58,7 +61,19 @@ export type Op = OpBase &
   (
     | { op: "set"; range: string; values: CellInput[][] }
     | { op: "clear"; range: string }
-    | { op: "format"; range: string; bold?: boolean; italic?: boolean; strike?: boolean }
+    | {
+        op: "format";
+        range: string;
+        bold?: boolean;
+        italic?: boolean;
+        strike?: boolean;
+        /** "general" removes the number format. */
+        numberFormat?: "general" | NumFmtKind;
+        /** 0-10 decimals for number, percent and currency. */
+        decimals?: number;
+        /** ISO 4217 code, e.g. "EUR"; implies currency. */
+        currency?: string;
+      }
     | { op: "insertRows" | "deleteRows"; at: number; count?: number }
     | { op: "insertCols" | "deleteCols"; at: string; count?: number }
     | { op: "setColWidth"; col: string; width: number }
@@ -72,6 +87,8 @@ export type Op = OpBase &
     | { op: "sort"; column: string; dir: "asc" | "desc" }
     | { op: "sort"; column: null }
     | { op: "setTagColor"; tag: string; color: TagColor }
+    /** Rows/columns frozen at the top/left; 0 unfreezes, omitted keeps. */
+    | { op: "freeze"; rows?: number; cols?: number }
   );
 
 export type OpName = Op["op"];
@@ -146,6 +163,52 @@ export function filterToSpec(f: Filter): FilterSpec {
   return { column: indexToCol(f.col), [f.kind]: f.value } as FilterSpec;
 }
 
+/** Most rows / columns a freeze op may freeze. */
+export const MAX_FROZEN_ROWS = 1000;
+export const MAX_FROZEN_COLS = 50;
+
+const CURRENCY_RE = /^[A-Z]{3}$/;
+const DECIMAL_KINDS: readonly NumFmtKind[] = ["number", "percent", "currency"];
+const isDecimals = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 10;
+
+/** Problem with a stored number format, or undefined when valid. */
+export function numFmtProblem(v: unknown): string | undefined {
+  const expect = `must be like {"kind": "currency", "decimals": 2, "currency": "EUR"} with kind one of ${NUM_FMT_KINDS.join(", ")}`;
+  if (!isObj(v) || !NUM_FMT_KINDS.includes(v.kind as NumFmtKind)) return expect;
+  for (const k of Object.keys(v))
+    if (k !== "kind" && k !== "decimals" && k !== "currency") return expect;
+  if (v.decimals !== undefined && !isDecimals(v.decimals))
+    return "decimals must be a whole number from 0 to 10";
+  if (v.currency !== undefined && !(typeof v.currency === "string" && CURRENCY_RE.test(v.currency)))
+    return 'currency must be a 3-letter ISO code like "EUR"';
+}
+
+/** The number format a format op gives a cell whose current format is `old`. */
+function nextNumFmt(
+  old: NumFmt | undefined,
+  op: { numberFormat?: "general" | NumFmtKind; decimals?: number; currency?: string },
+): NumFmt | undefined {
+  const { numberFormat: kind, decimals, currency } = op;
+  if (kind === "general") return undefined;
+  if (kind !== undefined)
+    return {
+      kind,
+      ...(decimals !== undefined && { decimals }),
+      ...(currency !== undefined && { currency }),
+    };
+  if (currency !== undefined) {
+    const d = decimals ?? (old && DECIMAL_KINDS.includes(old.kind) ? old.decimals : undefined);
+    return { kind: "currency", ...(d !== undefined && { decimals: d }), currency };
+  }
+  if (decimals === undefined) return old;
+  if (!old) return { kind: "number", decimals };
+  return DECIMAL_KINDS.includes(old.kind) ? { ...old, decimals } : old;
+}
+
+const sameNumFmt = (a: NumFmt | undefined, b: NumFmt | undefined) =>
+  a === b ||
+  (!!a && !!b && a.kind === b.kind && a.decimals === b.decimals && a.currency === b.currency);
+
 const TAB_NAME_BAD = /[[\]:*?/\\]/;
 
 function tabNameProblem(v: unknown): boolean {
@@ -193,6 +256,15 @@ const FIELDS: Record<OpName, Record<string, FieldSpec>> = {
     bold: [bool, "true or false"],
     italic: [bool, "true or false"],
     strike: [bool, "true or false"],
+    numberFormat: [
+      (v) => v === "general" || NUM_FMT_KINDS.includes(v as NumFmtKind),
+      `one of "general", ${NUM_FMT_KINDS.map((k) => `"${k}"`).join(", ")}`,
+    ],
+    decimals: [isDecimals, "a whole number from 0 to 10"],
+    currency: [
+      (v) => typeof v === "string" && CURRENCY_RE.test(v),
+      'a 3-letter uppercase ISO 4217 code like "USD", "EUR" or "GBP"',
+    ],
   },
   insertRows: { at: [int(1), "a 1-based row number", true], count: COUNT },
   deleteRows: { at: [int(1), "a 1-based row number", true], count: COUNT },
@@ -230,6 +302,16 @@ const FIELDS: Record<OpName, Record<string, FieldSpec>> = {
       (v) => (TAG_COLORS as readonly unknown[]).includes(v),
       `a palette key: ${TAG_COLORS.join(", ")}`,
       true,
+    ],
+  },
+  freeze: {
+    rows: [
+      (v) => int(0)(v) && (v as number) <= MAX_FROZEN_ROWS,
+      `a row count from 0 to ${MAX_FROZEN_ROWS} (0 unfreezes)`,
+    ],
+    cols: [
+      (v) => int(0)(v) && (v as number) <= MAX_FROZEN_COLS,
+      `a column count from 0 to ${MAX_FROZEN_COLS} (0 unfreezes)`,
     ],
   },
 };
@@ -291,16 +373,34 @@ function checkShape(op: unknown): [string, string][] {
   if (name === "set") {
     const msg = checkValues(op.values, op.range as string);
     if (msg) errs.push(["invalid_values", msg]);
-  } else if (
-    name === "format" &&
-    op.bold === undefined &&
-    op.italic === undefined &&
-    op.strike === undefined
-  ) {
-    errs.push([
-      "missing_field",
-      "format needs at least one of bold, italic, strike (true sets, false removes)",
-    ]);
+  } else if (name === "format") {
+    const fmt = op.numberFormat;
+    if (FORMAT_FIELDS.every((k) => op[k] === undefined))
+      errs.push([
+        "missing_field",
+        "format needs at least one of bold, italic, strike (true sets, false removes), numberFormat, decimals, currency",
+      ]);
+    else if (fmt === "general" && (op.decimals !== undefined || op.currency !== undefined))
+      errs.push([
+        "invalid_field",
+        'format: numberFormat "general" takes no decimals or currency; give only numberFormat',
+      ]);
+    else if (fmt !== undefined && fmt !== "currency" && op.currency !== undefined)
+      errs.push([
+        "invalid_field",
+        `format: currency needs numberFormat "currency" (or no numberFormat), got ${show(fmt)}`,
+      ]);
+    else if (
+      fmt !== undefined &&
+      !DECIMAL_KINDS.includes(fmt as NumFmtKind) &&
+      op.decimals !== undefined
+    )
+      errs.push([
+        "invalid_field",
+        `format: decimals apply to numberFormat ${DECIMAL_KINDS.join(", ")}, not ${show(fmt)}`,
+      ]);
+  } else if (name === "freeze" && op.rows === undefined && op.cols === undefined) {
+    errs.push(["missing_field", "freeze needs rows, cols or both (a count; 0 unfreezes)"]);
   } else if (name === "filter") {
     const given = FILTER_KINDS.filter((k) => op[k] !== undefined);
     if (given.length !== 1)
@@ -313,6 +413,8 @@ function checkShape(op: unknown): [string, string][] {
   }
   return errs;
 }
+
+const FORMAT_FIELDS = ["bold", "italic", "strike", "numberFormat", "decimals", "currency"] as const;
 
 function checkValues(values: unknown, range: string): string | undefined {
   if (!Array.isArray(values) || values.length === 0 || !values.every(Array.isArray)) {
@@ -399,6 +501,8 @@ export function executeOp(ctx: ExecContext, op: Op): void {
       const sheet = target(r);
       const b = toBounds(r, sheet.rowCount, sheet.colCount);
       const flags = (["bold", "italic", "strike"] as const).filter((k) => op[k] !== undefined);
+      const numFmt =
+        op.numberFormat !== undefined || op.decimals !== undefined || op.currency !== undefined;
       for (let row = b.r1; row <= b.r2; row++)
         for (let col = b.c1; col <= b.c2; col++) {
           const old = getCell(sheet, row, col);
@@ -408,6 +512,12 @@ export function executeOp(ctx: ExecContext, op: Op): void {
             if (op[k] === !style[k]) diff = true;
             if (op[k]) style[k] = true;
             else delete style[k];
+          }
+          if (numFmt) {
+            const next = nextNumFmt(style.numFmt, op);
+            if (!sameNumFmt(next, style.numFmt)) diff = true;
+            if (next) style.numFmt = next;
+            else delete style.numFmt;
           }
           if (!diff) continue;
           const empty = Object.keys(style).length === 0;
@@ -461,6 +571,8 @@ export function executeOp(ctx: ExecContext, op: Op): void {
         Math.max(1, sheet.rowCount + (insert ? count : -count)),
         "rebuild",
       );
+      if (sheet.frozenRows > sheet.rowCount)
+        setProp(tx, sheet, "frozenRows", sheet.rowCount, "layout");
       return;
     }
     case "insertCols":
@@ -507,6 +619,8 @@ export function executeOp(ctx: ExecContext, op: Op): void {
         Math.max(1, sheet.colCount + (insert ? count : -count)),
         "rebuild",
       );
+      if (sheet.frozenCols > sheet.colCount)
+        setProp(tx, sheet, "frozenCols", sheet.colCount, "layout");
       const widths = new Map(Object.entries(sheet.colWidths).map(([k, w]) => [Number(k), w]));
       setProp(
         tx,
@@ -628,6 +742,24 @@ export function executeOp(ctx: ExecContext, op: Op): void {
     case "setTagColor": {
       const sheet = target();
       setProp(tx, sheet, "tagColors", { ...sheet.tagColors, [op.tag.trim()]: op.color }, "layout");
+      return;
+    }
+    case "freeze": {
+      const sheet = target();
+      if (op.rows !== undefined && op.rows > sheet.rowCount)
+        throw new OpFailure(
+          "out_of_range",
+          `cannot freeze ${op.rows} rows: "${sheet.name}" has ${sheet.rowCount} rows; use 0-${Math.min(sheet.rowCount, MAX_FROZEN_ROWS)}`,
+        );
+      if (op.cols !== undefined && op.cols > sheet.colCount)
+        throw new OpFailure(
+          "out_of_range",
+          `cannot freeze ${op.cols} columns: "${sheet.name}" has ${sheet.colCount} columns; use 0-${Math.min(sheet.colCount, MAX_FROZEN_COLS)}`,
+        );
+      if (op.rows !== undefined && op.rows !== sheet.frozenRows)
+        setProp(tx, sheet, "frozenRows", op.rows, "layout");
+      if (op.cols !== undefined && op.cols !== sheet.frozenCols)
+        setProp(tx, sheet, "frozenCols", op.cols, "layout");
       return;
     }
   }

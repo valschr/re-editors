@@ -49,6 +49,7 @@ const OPS = [
   "clearFilter",
   "sort",
   "setTagColor",
+  "freeze",
 ];
 
 test("guide is short and mentions every op", () => {

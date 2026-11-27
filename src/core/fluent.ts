@@ -3,7 +3,7 @@
 
 import { shiftFormula } from "../formula/index.ts";
 import { formatRange, parseRange } from "./address.ts";
-import type { CellInput, Computed, Sheet } from "./model.ts";
+import type { CellInput, Computed, NumFmtKind, Sheet } from "./model.ts";
 import type { FilterCriterion, Op } from "./ops.ts";
 import type { Workbook } from "./workbook.ts";
 
@@ -18,6 +18,11 @@ export interface RangeRef {
   setBold(on?: boolean): RangeRef;
   setItalic(on?: boolean): RangeRef;
   setStrikethrough(on?: boolean): RangeRef;
+  /** Number format; "general" removes it. */
+  setNumberFormat(
+    format: "general" | NumFmtKind,
+    opts?: { decimals?: number; currency?: string },
+  ): RangeRef;
   clear(): RangeRef;
   /** Computed values (all rows, no truncation). */
   getValues(): Computed[][];
@@ -42,6 +47,8 @@ export interface SheetRef {
   /** `dir: null` removes the sort. */
   sort(column: string, dir?: "asc" | "desc" | null): SheetRef;
   setTagColor(tag: string, color: Extract<Op, { op: "setTagColor" }>["color"]): SheetRef;
+  /** Freezes rows at the top and columns at the left; 0 unfreezes, undefined keeps. */
+  freeze(rows?: number, cols?: number): SheetRef;
   /** Makes this the active tab (view state). */
   activate(): SheetRef;
 }
@@ -89,6 +96,12 @@ export function createFluent(wb: Workbook, resolve: (name?: string) => Sheet) {
       sort: (column, dir = "asc") =>
         exec(dir === null ? { op: "sort", column: null } : { op: "sort", column, dir }),
       setTagColor: (tag, color) => exec({ op: "setTagColor", tag, color }),
+      freeze: (rows, cols) =>
+        exec({
+          op: "freeze",
+          ...(rows !== undefined && { rows }),
+          ...(cols !== undefined && { cols }),
+        }),
       activate: () => {
         wb.setActiveTab(id);
         return ref;
@@ -130,6 +143,7 @@ export function createFluent(wb: Workbook, resolve: (name?: string) => Sheet) {
       setBold: (on = true) => write({ op: "format", bold: on }),
       setItalic: (on = true) => write({ op: "format", italic: on }),
       setStrikethrough: (on = true) => write({ op: "format", strike: on }),
+      setNumberFormat: (numberFormat, opts) => write({ op: "format", numberFormat, ...opts }),
       clear: () => write({ op: "clear" }),
       getValues: () => read().values,
       getFormulas: () => read().inputs,

@@ -168,11 +168,11 @@ describe("format", () => {
       { op: "format", range: "A1", bolt: true },
     ]);
     expect(errs[0]!.message).toBe(
-      "ops[0]: format needs at least one of bold, italic, strike (true sets, false removes)",
+      "ops[0]: format needs at least one of bold, italic, strike (true sets, false removes), numberFormat, decimals, currency",
     );
     expect(errs[1]!.message).toBe('ops[1]: format.bold must be true or false, got "yes"');
     expect(errs[2]!.message).toBe(
-      'ops[2]: format has no field "bolt". Fields: tab, range, bold, italic, strike. Did you mean "bold"?',
+      'ops[2]: format has no field "bolt". Fields: tab, range, bold, italic, strike, numberFormat, decimals, currency. Did you mean "bold"?',
     );
   });
 });
@@ -467,7 +467,7 @@ describe("batch validation", () => {
   test("unknown op with suggestion", () => {
     const errs = fail(createWorkbook(), [{ op: "sett", range: "A1", values: [[1]] }]);
     expect(errs[0]!.message).toBe(
-      'ops[0]: unknown op "sett". Valid ops: set, clear, format, insertRows, deleteRows, insertCols, deleteCols, setColWidth, addTab, renameTab, deleteTab, moveTab, filter, clearFilter, sort, setTagColor. Did you mean "set"?',
+      'ops[0]: unknown op "sett". Valid ops: set, clear, format, insertRows, deleteRows, insertCols, deleteCols, setColWidth, addTab, renameTab, deleteTab, moveTab, filter, clearFilter, sort, setTagColor, freeze. Did you mean "set"?',
     );
     expect(errs[0]!.code).toBe("unknown_op");
   });
@@ -519,5 +519,127 @@ describe("batch validation", () => {
     expect(wb.apply({ op: "set", range: "A1", values: [[1]] }).ok).toBe(true);
     const res = wb.apply("set" as never);
     expect(res.ok).toBe(false);
+  });
+});
+
+describe("format: number formats", () => {
+  const style = (wb: Workbook, a1: string) => wb.read(a1).styles[a1];
+
+  test("numberFormat sets, decimals/currency adjust, general removes; undoable", () => {
+    const wb = createWorkbook();
+    ok(wb, [{ op: "set", range: "A1", values: [[1.5, 2, 3]] }]);
+    roundTrip(wb, [{ op: "format", range: "A1:B1", numberFormat: "percent", decimals: 1 }]);
+    expect(style(wb, "A1")).toEqual({ numFmt: { kind: "percent", decimals: 1 } });
+    roundTrip(wb, [{ op: "format", range: "A1:C1", decimals: 3 }]);
+    expect(style(wb, "B1")).toEqual({ numFmt: { kind: "percent", decimals: 3 } });
+    expect(style(wb, "C1")).toEqual({ numFmt: { kind: "number", decimals: 3 } });
+    roundTrip(wb, [{ op: "format", range: "A1", currency: "EUR" }]);
+    expect(style(wb, "A1")).toEqual({ numFmt: { kind: "currency", decimals: 3, currency: "EUR" } });
+    roundTrip(wb, [{ op: "format", range: "B1", numberFormat: "date", bold: true }]);
+    expect(style(wb, "B1")).toEqual({ bold: true, numFmt: { kind: "date" } });
+    // decimals leave date formats alone
+    expect(wb.apply([{ op: "format", range: "B1", decimals: 1 }]).ok).toBe(true);
+    expect(style(wb, "B1")).toEqual({ bold: true, numFmt: { kind: "date" } });
+    roundTrip(wb, [{ op: "format", range: "A1:C1", numberFormat: "general" }]);
+    expect(wb.read("A1:C1").styles).toEqual({ B1: { bold: true } });
+    expect(wb.getCell("Sheet1", 0, 0)).toEqual({ input: 1.5 });
+  });
+
+  test("applies to empty cells; general on them removes the style-only cell", () => {
+    const wb = createWorkbook();
+    roundTrip(wb, [{ op: "format", range: "D4", numberFormat: "currency" }]);
+    expect(wb.getCell("Sheet1", 3, 3)).toEqual({
+      input: "",
+      style: { numFmt: { kind: "currency" } },
+    });
+    ok(wb, [{ op: "set", range: "D4", values: [[5]] }]);
+    expect(style(wb, "D4")).toEqual({ numFmt: { kind: "currency" } });
+    ok(wb, [
+      { op: "set", range: "E4", values: [[null]] },
+      { op: "format", range: "D4", numberFormat: "general" },
+    ]);
+    expect(wb.getCell("Sheet1", 3, 3)).toEqual({ input: 5 });
+  });
+
+  test("read styles are copies", () => {
+    const wb = createWorkbook();
+    ok(wb, [{ op: "format", range: "A1", numberFormat: "number" }]);
+    style(wb, "A1")!.numFmt!.decimals = 7;
+    expect(style(wb, "A1")).toEqual({ numFmt: { kind: "number" } });
+  });
+
+  test("invalid fields and combinations", () => {
+    const errs = fail(createWorkbook(), [
+      { op: "format", range: "A1", numberFormat: "money" },
+      { op: "format", range: "A1", decimals: 11 },
+      { op: "format", range: "A1", currency: "eur" },
+      { op: "format", range: "A1", numberFormat: "general", decimals: 2 },
+      { op: "format", range: "A1", numberFormat: "percent", currency: "EUR" },
+      { op: "format", range: "A1", numberFormat: "date", decimals: 2 },
+    ]);
+    expect(errs.map((e) => e.message)).toEqual([
+      'ops[0]: format.numberFormat must be one of "general", "number", "percent", "currency", "date", "datetime", "time", got "money"',
+      "ops[1]: format.decimals must be a whole number from 0 to 10, got 11",
+      'ops[2]: format.currency must be a 3-letter uppercase ISO 4217 code like "USD", "EUR" or "GBP", got "eur"',
+      'ops[3]: format: numberFormat "general" takes no decimals or currency; give only numberFormat',
+      'ops[4]: format: currency needs numberFormat "currency" (or no numberFormat), got "percent"',
+      'ops[5]: format: decimals apply to numberFormat number, percent, currency, not "date"',
+    ]);
+  });
+});
+
+describe("freeze", () => {
+  test("sets, keeps omitted counts, unfreezes; undoable", () => {
+    const wb = createWorkbook();
+    roundTrip(wb, [{ op: "freeze", rows: 1, cols: 2 }]);
+    expect([wb.activeSheet.frozenRows, wb.activeSheet.frozenCols]).toEqual([1, 2]);
+    roundTrip(wb, [{ op: "freeze", rows: 3 }]);
+    expect([wb.activeSheet.frozenRows, wb.activeSheet.frozenCols]).toEqual([3, 2]);
+    roundTrip(wb, [{ op: "freeze", cols: 0 }]);
+    expect(wb.snapshot().sheets[0]).toMatchObject({ frozenRows: 3 });
+    expect(wb.snapshot().sheets[0]).not.toHaveProperty("frozenCols");
+    // No change: no layout change either.
+    expect(wb.apply([{ op: "freeze", rows: 3 }]).ok).toBe(true);
+  });
+
+  test("validation", () => {
+    const wb = createWorkbook();
+    const errs = fail(wb, [
+      { op: "freeze" },
+      { op: "freeze", rows: -1 },
+      { op: "freeze", cols: 51 },
+      { op: "freeze", rows: 1.5 },
+    ]);
+    expect(errs.map((e) => e.message)).toEqual([
+      "ops[0]: freeze needs rows, cols or both (a count; 0 unfreezes)",
+      "ops[1]: freeze.rows must be a row count from 0 to 1000 (0 unfreezes), got -1",
+      "ops[2]: freeze.cols must be a column count from 0 to 50 (0 unfreezes), got 51",
+      "ops[3]: freeze.rows must be a row count from 0 to 1000 (0 unfreezes), got 1.5",
+    ]);
+    expect(fail(wb, [{ op: "freeze", cols: 27 }])[0]!.message).toBe(
+      'ops[0]: cannot freeze 27 columns: "Sheet1" has 26 columns; use 0-26',
+    );
+    ok(wb, [
+      { op: "addTab", name: "T" },
+      { op: "deleteRows", tab: "T", at: 3, count: 998 },
+    ]);
+    expect(fail(wb, [{ op: "freeze", tab: "T", rows: 3 }])[0]!.code).toBe("out_of_range");
+  });
+
+  test("insert/delete keep the counts, clamped to the sheet size", () => {
+    const wb = createWorkbook();
+    ok(wb, [{ op: "freeze", rows: 5, cols: 3 }]);
+    ok(wb, [
+      { op: "insertRows", at: 1, count: 2 },
+      { op: "deleteCols", at: "A" },
+    ]);
+    expect([wb.activeSheet.frozenRows, wb.activeSheet.frozenCols]).toEqual([5, 3]);
+    roundTrip(wb, [
+      { op: "deleteRows", at: 3, count: 1000 },
+      { op: "deleteCols", at: "B", count: 24 },
+    ]);
+    expect(wb.activeSheet.rowCount).toBe(2);
+    expect(wb.activeSheet.colCount).toBe(1);
+    expect([wb.activeSheet.frozenRows, wb.activeSheet.frozenCols]).toEqual([2, 1]);
   });
 });

@@ -42,6 +42,8 @@ export {
   type ErrorCode,
   type ErrorValue,
   type Filter,
+  type NumFmt,
+  type NumFmtKind,
   type Sheet,
   type SortSpec,
   type Tags,
@@ -55,6 +57,7 @@ export {
   isError,
   isFormula,
   isTags,
+  NUM_FMT_KINDS,
   ROW_HEIGHT,
   TAG_COLORS,
   tagColor,
@@ -72,7 +75,7 @@ export {
   type CellAddr,
   type RangeAddr,
 } from "./address.ts";
-export { formatComputed, formatNumber } from "./format.ts";
+export { formatComputed, formatNumber, formatValue } from "./format.ts";
 export { computeVisibleRows, matchesFilter } from "./filter.ts";
 export {
   parseClipboard,
@@ -82,7 +85,7 @@ export {
   toClipboard,
   type Delimiter,
 } from "./csv.ts";
-export { inputToEditText, parseTypedInput, splitTags } from "./input.ts";
+export { inputToEditText, parseTypedInput, parseTypedInputFormatted, splitTags } from "./input.ts";
 export { opsSchema, opsToolSchema } from "./schema.ts";
 export { AGENT_GUIDE } from "./guide.ts";
 export { toXLSX, XLSX_TYPE } from "./xlsx.ts";

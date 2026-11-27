@@ -32,10 +32,31 @@ export type CellInput = string | number | boolean | null | Tags;
 /** A stored input; null means "no cell". */
 export type StoredInput = Exclude<CellInput, null>;
 
+export type NumFmtKind = "number" | "percent" | "currency" | "date" | "datetime" | "time";
+
+export const NUM_FMT_KINDS: readonly NumFmtKind[] = [
+  "number",
+  "percent",
+  "currency",
+  "date",
+  "datetime",
+  "time",
+];
+
+/** A number format. Absent means "general". */
+export interface NumFmt {
+  kind: NumFmtKind;
+  /** 0–10; default per kind: number 2, percent 0, currency 2 */
+  decimals?: number;
+  /** ISO 4217 code for currency, default "USD" */
+  currency?: string;
+}
+
 export interface CellStyle {
   bold?: boolean;
   italic?: boolean;
   strike?: boolean;
+  numFmt?: NumFmt;
 }
 
 /** A computed value. null is a blank. */
@@ -80,6 +101,10 @@ export interface Sheet {
   sort?: SortSpec;
   /** Tag name -> palette key. */
   tagColors: Record<string, string>;
+  /** Rows frozen at the top (0 = none). */
+  frozenRows: number;
+  /** Columns frozen at the left (0 = none). */
+  frozenCols: number;
 }
 
 export interface WorkbookState {
@@ -115,7 +140,14 @@ export function createSheet(id: string, name: string): Sheet {
     colWidths: {},
     filters: [],
     tagColors: {},
+    frozenRows: 0,
+    frozenCols: 0,
   };
+}
+
+/** A copy of a style that shares no objects with the original. */
+export function copyStyle(style: CellStyle): CellStyle {
+  return style.numFmt ? { ...style, numFmt: { ...style.numFmt } } : { ...style };
 }
 
 export function getCell(sheet: Sheet, row: number, col: number): Cell | undefined {

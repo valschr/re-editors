@@ -204,29 +204,37 @@ defines the global `Resheet` and fetches nothing at runtime.
 Agents send an array of operations. `apply` validates the whole batch first; if
 any operation is invalid, nothing changes. Each batch is one undo step.
 
-| `op`          | Fields                                                            | Effect                                                            |
-| ------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `set`         | `range`, `values` (2D array)                                      | Writes a block starting at the top-left of `range`                |
-| `clear`       | `range`                                                           | Removes values and styles                                         |
-| `format`      | `range`, `bold?`, `italic?`, `strike?`                            | Sets the given style flags; `false` removes one                   |
-| `insertRows`  | `at` (1-based), `count?`                                          | Inserts before row `at`; formula references shift                 |
-| `deleteRows`  | `at`, `count?`                                                    | References to deleted cells become `#REF!`                        |
-| `insertCols`  | `at` (letter), `count?`                                           |                                                                   |
-| `deleteCols`  | `at` (letter), `count?`                                           |                                                                   |
-| `setColWidth` | `col`, `width`                                                    | Width in pixels                                                   |
-| `addTab`      | `name`, `index?`                                                  | New tab; becomes the active tab and default target                |
-| `renameTab`   | `tab`, `name`                                                     | Rewrites formula references to the old name                       |
-| `deleteTab`   | `tab`                                                             | References to it become `#REF!`                                   |
-| `moveTab`     | `tab`, `index`                                                    |                                                                   |
-| `filter`      | `column`, one of `equals`, `contains`, `gt`, `lt`, `hasTag`, `in` | Adds or replaces the filter on that column (view only)            |
-| `clearFilter` | `column?`                                                         | One column, or all                                                |
-| `sort`        | `column`, `dir` (`asc` / `desc`); `column: null` removes the sort | View-only sort; row 1 stays on top as the header                  |
-| `setTagColor` | `tag`, `color`                                                    | Palette key: gray, red, orange, yellow, green, teal, blue, purple |
+| `op`          | Fields                                                                            | Effect                                                                        |
+| ------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `set`         | `range`, `values` (2D array)                                                      | Writes a block starting at the top-left of `range`                            |
+| `clear`       | `range`                                                                           | Removes values and styles                                                     |
+| `format`      | `range`, `bold?`, `italic?`, `strike?`, `numberFormat?`, `decimals?`, `currency?` | Sets the given style flags (`false` removes one) and number format; see below |
+| `insertRows`  | `at` (1-based), `count?`                                                          | Inserts before row `at`; formula references shift                             |
+| `deleteRows`  | `at`, `count?`                                                                    | References to deleted cells become `#REF!`                                    |
+| `insertCols`  | `at` (letter), `count?`                                                           |                                                                               |
+| `deleteCols`  | `at` (letter), `count?`                                                           |                                                                               |
+| `setColWidth` | `col`, `width`                                                                    | Width in pixels                                                               |
+| `addTab`      | `name`, `index?`                                                                  | New tab; becomes the active tab and default target                            |
+| `renameTab`   | `tab`, `name`                                                                     | Rewrites formula references to the old name                                   |
+| `deleteTab`   | `tab`                                                                             | References to it become `#REF!`                                               |
+| `moveTab`     | `tab`, `index`                                                                    |                                                                               |
+| `filter`      | `column`, one of `equals`, `contains`, `gt`, `lt`, `hasTag`, `in`                 | Adds or replaces the filter on that column (view only)                        |
+| `clearFilter` | `column?`                                                                         | One column, or all                                                            |
+| `sort`        | `column`, `dir` (`asc` / `desc`); `column: null` removes the sort                 | View-only sort; row 1 stays on top as the header                              |
+| `setTagColor` | `tag`, `color`                                                                    | Palette key: gray, red, orange, yellow, green, teal, blue, purple             |
+| `freeze`      | `rows?`, `cols?` (0 unfreezes)                                                    | Keeps the top rows / left columns in view while scrolling                     |
 
 Every operation takes an optional `tab`; a range may also carry it
 (`"Budget!A1:C3"`). Cell values are text, numbers, booleans, `null` (clears)
 and `{ "tags": [...] }`. `"12"` stays text; `12` is a number. A leading `=`
 makes a formula, a leading `'` forces text.
+
+`numberFormat` is `"general"` (removes the format), `"number"`, `"percent"`,
+`"currency"`, `"date"`, `"datetime"` or `"time"`. `decimals` (0-10) applies to
+number (default 2), percent (0) and currency (2); `currency` is an ISO code
+(default `"USD"`). Given without `numberFormat`, `decimals` and `currency`
+adjust each cell's current format. Dates and times are serial numbers
+(`=DATE(2026,12,20)`), shown as `2026-12-20`, `2026-12-20 14:30` or `14:30`.
 
 ```json
 [
@@ -268,6 +276,8 @@ await toXLSX(wb.state);                 // Uint8Array: .xlsx with every tab
 
 The snapshot is the storage format: `{ version: 1, activeTab, sheets: [{ name,
 cells: { "A1": "Item", "B4": { "input": "=SUM(B2:B3)", "value": 1650 } }, ... }] }`.
+A styled cell carries `style: { bold?, italic?, strike?, numFmt?: { kind, decimals?, currency? } }`;
+a sheet with frozen panes carries `frozenRows` / `frozenCols`.
 
 ### Fluent API
 
@@ -281,7 +291,8 @@ wb.sheet("Q2")
   .setValues([["Item", "Cost"]])
   .setBold(true);
 wb.sheet("Q2").range("B4").setFormula("=SUM(B2:B3)");
-wb.sheet("Q2").insertRows(3, 2).sort("B", "desc");
+wb.sheet("Q2").range("B2:B4").setNumberFormat("currency", { currency: "EUR" });
+wb.sheet("Q2").insertRows(3, 2).sort("B", "desc").freeze(1); // freeze(rows, cols?)
 wb.sheet("Q2").range("A1:B4").getValues();
 ```
 
@@ -312,22 +323,22 @@ operations. Paste it into the prompt of an agent that edits a sheet:
 <!-- AGENT_GUIDE:START (generated by `vp run readme:guide`) -->
 
 ```text
-Send a JSON array of ops, applied in order as one atomic batch.
-Pass "tab" on each op; the default is the active tab, and addTab makes the new tab active.
-Ranges: B2, A:C, Budget!A1, 'My Sheet'!A1; quote names with spaces, in formulas too.
-Values: text, number, bool, null (clears), {"tags":["a","b"]} (no commas); "12" is text, "=..." a formula.
-Dates: =DATE(y,m,d), shown as a serial number; date text stays text.
+Ops: a JSON array, run in order as one atomic batch.
+"tab" defaults to the active tab; addTab makes the new tab active.
+Ranges: Budget!A1, 'My Sheet'!A1; quote names with spaces, in formulas too.
+Values: text, number, bool, null (clears), {"tags":["a"]} (no commas); "12" is text, "=..." a formula.
+Dates: =DATE(y,m,d), numberFormat date; date text stays text.
 Excel formulas plus HASTAG(cell,tag) COUNTTAG(range,tag).
-Row 1 is the header; view-only filter/sort move all rows below it, totals too: keep totals above or on another tab.
-set range values(2D) | clear range | format range bold? italic? strike?
+Row 1 is the header; view-only filter/sort move rows below it, totals too: keep totals above or on another tab.
+set range values(2D) | clear range | format range bold? italic? strike? numberFormat?(general|number|percent|currency|date|datetime|time) decimals? currency?(EUR)
 insertRows/deleteRows at(row) count? | insertCols/deleteCols at(letter) count?
 setColWidth col(letter) width | addTab name index?(0=first) | renameTab tab name | deleteTab tab | moveTab tab index
 filter column +one of equals|contains|gt|lt|hasTag|in(array) | clearFilter column?
 sort column dir(asc|desc); "column":null removes it
-setTagColor tag color(gray|red|orange|yellow|green|teal|blue|purple)
-Returns {ok:true,changed,formulaErrors} or {ok:false,errors}. Reads give values; filter/sort are in the snapshot.
+setTagColor tag color(gray|red|orange|yellow|green|teal|blue|purple) | freeze rows? cols?(0=off)
+Returns {ok:true,changed,formulaErrors} or {ok:false,errors}; filter/sort are in the snapshot.
 Example:
-[{"op":"set","tab":"Budget","range":"A1","values":[["Rent",900,"=B1*12"]]}]
+[{"op":"set","range":"A1","values":[[900,"=A1*12"]]}]
 ```
 
 <!-- AGENT_GUIDE:END -->

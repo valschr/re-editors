@@ -6,6 +6,7 @@ import { splitTags } from "./input.ts";
 import {
   type Cell,
   type CellStyle,
+  copyStyle,
   type Computed,
   createSheet,
   isFormula,
@@ -19,6 +20,9 @@ import {
   type FilterSpec,
   filterFromSpec,
   filterToSpec,
+  MAX_FROZEN_COLS,
+  MAX_FROZEN_ROWS,
+  numFmtProblem,
   validateOps,
 } from "./ops.ts";
 
@@ -41,6 +45,10 @@ export interface SheetSnapshot {
   filters?: FilterSpec[];
   sort?: { column: string; dir: "asc" | "desc" };
   tagColors?: Record<string, string>;
+  /** Frozen rows at the top; written only when > 0. */
+  frozenRows?: number;
+  /** Frozen columns at the left; written only when > 0. */
+  frozenCols?: number;
 }
 
 export interface WorkbookSnapshot {
@@ -82,7 +90,7 @@ function sheetToSnapshot(sheet: Sheet): SheetSnapshot {
         cell.style || formula
           ? {
               input: cell.input,
-              ...(cell.style && { style: { ...cell.style } }),
+              ...(cell.style && { style: copyStyle(cell.style) }),
               ...(formula && cell.value !== undefined && { value: cell.value }),
             }
           : cell.input;
@@ -100,6 +108,8 @@ function sheetToSnapshot(sheet: Sheet): SheetSnapshot {
     filters: sheet.filters.map(filterToSpec),
     ...(sheet.sort && { sort: { column: indexToCol(sheet.sort.col), dir: sheet.sort.dir } }),
     tagColors: { ...sheet.tagColors },
+    ...(sheet.frozenRows > 0 && { frozenRows: sheet.frozenRows }),
+    ...(sheet.frozenCols > 0 && { frozenCols: sheet.frozenCols }),
   };
 }
 
@@ -198,11 +208,22 @@ function readSheet(
         if (
           !isObj(v.style) ||
           !Object.entries(v.style).every(
-            ([k, f]) => ["bold", "italic", "strike"].includes(k) && typeof f === "boolean",
+            ([k, f]) =>
+              k === "numFmt" ||
+              (["bold", "italic", "strike"].includes(k) && typeof f === "boolean"),
           )
         )
-          fail(`${at}.style`, "must be an object with optional boolean bold, italic, strike");
-        const style = Object.fromEntries(Object.entries(v.style as object).filter(([, f]) => f));
+          fail(
+            `${at}.style`,
+            "must be an object with optional boolean bold, italic, strike and numFmt",
+          );
+        const { numFmt, ...flags } = v.style as CellStyle;
+        const style: CellStyle = Object.fromEntries(Object.entries(flags).filter(([, f]) => f));
+        if (numFmt !== undefined) {
+          const problem = numFmtProblem(numFmt);
+          if (problem) fail(`${at}.style.numFmt`, problem);
+          style.numFmt = { ...numFmt };
+        }
         if (Object.keys(style).length) cell.style = style;
       }
     } else cell = { input: input(v, at) };
@@ -245,6 +266,16 @@ function readSheet(
       fail(`${p}.tagColors["${tag}"]`, `must be a palette key: ${TAG_COLORS.join(", ")}`);
     sheet.tagColors[tag] = color as string;
   }
+
+  const frozen = (key: "frozenRows" | "frozenCols", max: number, size: number) => {
+    const v = raw[key];
+    if (v === undefined) return;
+    if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > max)
+      fail(`${p}.${key}`, `must be a whole number from 0 to ${max}`);
+    sheet[key] = Math.min(v as number, size);
+  };
+  frozen("frozenRows", MAX_FROZEN_ROWS, sheet.rowCount);
+  frozen("frozenCols", MAX_FROZEN_COLS, sheet.colCount);
   return sheet;
 }
 
