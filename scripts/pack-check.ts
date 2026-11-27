@@ -38,6 +38,7 @@ try {
     "dist/react.js",
     "dist/react.d.ts",
     "dist/styles.css",
+    "styles.css.d.ts",
     "dist/resheet.umd.js",
   ])
     check(existsSync(join(root, file)), `missing ${file}`);

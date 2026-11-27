@@ -5,7 +5,8 @@
   "license": "MIT",
   "files": [
     "dist",
-    "!dist/artifact.html"
+    "!dist/artifact.html",
+    "styles.css.d.ts"
   ],
   "type": "module",
   "sideEffects": [
@@ -26,7 +27,10 @@
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js"
     },
-    "./styles.css": "./dist/styles.css",
+    "./styles.css": {
+      "types": "./styles.css.d.ts",
+      "default": "./dist/styles.css"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {
