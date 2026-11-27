@@ -145,6 +145,9 @@ load). Filters use the op shape (`column` letter plus one criterion).
 
 ## UI input conversion
 
+- Committing a formula from the UI appends any missing `)` (outside quotes), as
+  Excel does. Ops are stored exactly as given.
+
 - Typed text becomes a number when it parses fully as one, `TRUE`/`FALSE`
   (any case) become booleans, `=…` is a formula, `'…` is forced text.
 - Editing a tag cell, or an empty cell in a column that already holds tag cells,

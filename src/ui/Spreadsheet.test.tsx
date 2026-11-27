@@ -501,9 +501,9 @@ describe("function autocomplete", () => {
     fireEvent.keyDown(editor()!, { key: "Enter" });
     expect(editor()!.value).toBe("=AVG(");
     expect(names()).toEqual([]);
-    type(editor()!, "=AVG(A1:A2)");
+    type(editor()!, "=AVG(A1:A2");
     fireEvent.keyDown(editor()!, { key: "Enter" });
-    expect(input("A3")).toBe("=AVG(A1:A2)");
+    expect(input("A3")).toBe("=AVG(A1:A2)"); // missing ")" added on commit
   });
 
   test("Tab and click complete; references and Escape close the list", () => {

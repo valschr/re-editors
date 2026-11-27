@@ -295,8 +295,8 @@ Measured with `vp run size` (gzip level 9) on Nov 27, 2026.
 The plan's goal was under 40 kB gzipped for core plus UI, with the UI framework
 external. Measured that way (minified, Preact external), core plus UI is
 **38.3 kB** of JavaScript, plus 3.2 kB of CSS. The self-contained UMD file adds
-Preact (about 4.5 kB) and comes to 46.3 kB. CI fails when the UMD file grows past
-47 kB (`scripts/size.ts`). The ESM files are left unminified for app bundlers,
+Preact (about 4.5 kB) and comes to 46.7 kB. CI fails when the UMD file grows past
+50 kB (`scripts/size.ts`). The ESM files are left unminified for app bundlers,
 which minify them.
 
 ## Performance

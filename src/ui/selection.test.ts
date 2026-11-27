@@ -6,6 +6,7 @@ import {
   colAt,
   columnHasTags,
   columnTags,
+  closeParens,
   completeFn,
   completeTag,
   displayBounds,
@@ -271,4 +272,13 @@ describe("function autocomplete helpers", () => {
     expect(completeFn("=su", 3, "SUM")).toEqual({ text: "=SUM(", caret: 5 });
     expect(completeFn("=A1+ro+2", 6, "ROUND")).toEqual({ text: "=A1+ROUND(+2", caret: 10 });
   });
+});
+
+test("closeParens appends missing closing parentheses of a formula", () => {
+  expect(closeParens("=SUM(A1:A3")).toBe("=SUM(A1:A3)");
+  expect(closeParens("=ROUND(AVG(A1:A3")).toBe("=ROUND(AVG(A1:A3))");
+  expect(closeParens('=CONCAT("(",A1')).toBe('=CONCAT("(",A1)');
+  expect(closeParens("=SUM(A1)")).toBe("=SUM(A1)");
+  expect(closeParens("(text")).toBe("(text");
+  expect(closeParens('=CONCAT("(')).toBe('=CONCAT("('); // open string: leave as typed
 });

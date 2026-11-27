@@ -30,6 +30,7 @@ import {
   canPointRef,
   columnHasTags,
   columnTags,
+  closeParens,
   completeFn,
   completeTag,
   displayBounds,
@@ -337,8 +338,9 @@ export class Ctl implements UiController {
     const s = this.wb.getSheet(e.sheetId);
     const v0 = this.view();
     const a0 = this.syncSel().anchor;
-    if (s && e.text !== inputToEditText(s.rows.get(e.row)?.get(e.col)?.input ?? null)) {
-      const input = parseTypedInput(e.text, { asTags: e.tags !== null });
+    const text = closeParens(e.text);
+    if (s && text !== inputToEditText(s.rows.get(e.row)?.get(e.col)?.input ?? null)) {
+      const input = parseTypedInput(text, { asTags: e.tags !== null });
       this.apply([{ op: "set", tab: s.name, range: formatCellAddress(e), values: [[input]] }]);
     }
     const v = this.view();

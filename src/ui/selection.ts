@@ -337,6 +337,20 @@ export function completeFn(
   return { text: before + text.slice(caret), caret: before.length };
 }
 
+/** Appends the ")" a formula is missing (outside quotes), as Excel does on commit. */
+export function closeParens(text: string): string {
+  if (!text.startsWith("=")) return text;
+  let depth = 0;
+  let q = "";
+  for (const ch of text) {
+    if (q) q = ch === q ? "" : q;
+    else if (ch === '"' || ch === "'") q = ch;
+    else if (ch === "(") depth++;
+    else if (ch === ")" && depth > 0) depth--;
+  }
+  return q ? text : text + ")".repeat(depth);
+}
+
 /** Column containing x, given prefix-sum lefts (length cols + 1). */
 export function colAt(lefts: number[], x: number): number {
   let lo = 0;
