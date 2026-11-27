@@ -482,8 +482,8 @@
   color: var(--ss-primary);
   font-weight: 500;
   box-shadow:
-    inset 0 -2px 0 var(--ss-primary),
-    0 0 0 1px var(--ss-border);
+    0 0 0 1px var(--ss-border),
+    0 1px 2px rgb(0 0 0 / 0.06);
 }
 
 .ss-tab-btn {
