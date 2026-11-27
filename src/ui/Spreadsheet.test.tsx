@@ -483,6 +483,25 @@ describe("tags", () => {
   });
 });
 
+describe("selection summary", () => {
+  test("shows sum, average and count for a multi-cell selection", () => {
+    const { cell, wb } = setup([{ op: "set", range: "B1", values: [[10], [20], ["x"], [5]] }]);
+    const summary = () => screen.queryByLabelText("Selection summary")?.textContent ?? null;
+    fireEvent.mouseDown(cell(0, 1));
+    fireEvent.mouseUp(window);
+    expect(summary()).toBeNull(); // one cell
+    fireEvent.mouseDown(cell(3, 1), { shiftKey: true });
+    fireEvent.mouseUp(window);
+    expect(summary()).toBe("Sum 35Avg 11.67Count 4");
+    void act(() => void wb.apply([{ op: "set", range: "B3", values: [[15]] }]));
+    expect(summary()).toBe("Sum 50Avg 12.5Count 4");
+    fireEvent.mouseDown(cell(5, 3));
+    fireEvent.mouseDown(cell(6, 4), { shiftKey: true });
+    fireEvent.mouseUp(window);
+    expect(summary()).toBeNull(); // empty cells only
+  });
+});
+
 describe("context menu", () => {
   const seed: Op[] = [{ op: "set", range: "A1", values: [["H"], [1], [2], [3]] }];
   const items = () => screen.getAllByRole("menuitem").map((m) => m.textContent);

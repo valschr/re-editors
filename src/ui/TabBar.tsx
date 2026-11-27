@@ -1,10 +1,45 @@
 // Tab bar: one tab per sheet, add, inline rename, context menu, drag reorder.
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Op, Sheet } from "../core/index.ts";
 import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "./icons.tsx";
 import { type Anchor, Menu, MenuItem, MenuSeparator, pointAnchor } from "./popover.tsx";
+import { selectionStats, viewOf } from "./selection.ts";
 import type { ChromeProps } from "./types.ts";
+
+/** Number for the status area: grouped, at most 2 decimals (6 below 1). */
+const fmt = (n: number) =>
+  n.toLocaleString(undefined, { maximumFractionDigits: Math.abs(n) >= 1 || n === 0 ? 2 : 6 });
+
+/** Sum, average and count of the selected cells (shown for multi-cell selections). */
+function SelectionStats({ ui, version }: ChromeProps) {
+  const sel = ui.selection;
+  const order = ui.wb.visibleRows();
+  const sheet = ui.wb.activeSheet;
+  const st = useMemo(
+    () => selectionStats(sheet, sel, viewOf(ui.wb)),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- recompute on data or selection change only
+    [version, sheet, sel.anchor.row, sel.anchor.col, sel.focus.row, sel.focus.col, sel.mode, order],
+  );
+  if (!st || st.count === 0) return null;
+  return (
+    <div class="ss-stats" aria-live="polite" aria-label="Selection summary">
+      {st.nums > 0 && (
+        <>
+          <span>
+            Sum <b>{fmt(st.sum)}</b>
+          </span>
+          <span>
+            Avg <b>{fmt(st.sum / st.nums)}</b>
+          </span>
+        </>
+      )}
+      <span>
+        Count <b>{st.count}</b>
+      </span>
+    </div>
+  );
+}
 
 /** "Sheet2", "Sheet3"…: the first unused name from the sheet count + 1. */
 export function nextTabName(sheets: readonly Sheet[]): string {
@@ -20,7 +55,7 @@ interface Editing {
   error?: string;
 }
 
-export function TabBar({ ui }: ChromeProps) {
+export function TabBar({ ui, version }: ChromeProps) {
   const { wb, readOnly } = ui;
   const sheets = wb.state.sheets;
   const activeId = wb.activeSheet.id;
@@ -229,6 +264,7 @@ export function TabBar({ ui }: ChromeProps) {
           {editing?.error || flash}
         </span>
       )}
+      <SelectionStats ui={ui} version={version} />
       {menu && menuSheet && (
         <Menu anchor={menu.anchor} label={`Sheet ${menuSheet.name}`} onClose={closeMenu}>
           <MenuItem

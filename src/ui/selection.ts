@@ -2,6 +2,7 @@
 
 import {
   type Bounds,
+  cellValue,
   formatCellAddress,
   formatRange,
   indexToCol,
@@ -143,6 +144,43 @@ export function addrText(s: Selection, v: View): string {
 export function selRows(s: Selection, v: View): number[] {
   const b = displayBounds(s, v);
   return b && v.order ? v.order.slice(b.r1, b.r2 + 1) : [];
+}
+
+/** Numbers summarised for the status area (like a spreadsheet's selection sum). */
+export interface SelStats {
+  /** Non-empty cells. */
+  count: number;
+  /** Cells whose value is a number. */
+  nums: number;
+  sum: number;
+}
+
+/**
+ * Sum and counts over the displayed cells of a multi-cell selection (null for
+ * a single cell). Uses computed values; text, booleans and errors count but do
+ * not add. Visits only stored cells, so whole-column selections stay cheap.
+ */
+export function selectionStats(sheet: Sheet, s: Selection, v: View): SelStats | null {
+  const b = selBounds(s, v);
+  if (b.r1 === b.r2 && b.c1 === b.c2) return null;
+  const shown = v.order ? new Set(selRows(s, v)) : null;
+  const st: SelStats = { count: 0, nums: 0, sum: 0 };
+  const add = (cell: Parameters<typeof cellValue>[0]) => {
+    const val = cellValue(cell);
+    if (val === null || val === "") return;
+    st.count++;
+    if (typeof val === "number") {
+      st.nums++;
+      st.sum += val;
+    }
+  };
+  const width = b.c2 - b.c1 + 1;
+  for (const [r, row] of sheet.rows) {
+    if (shown ? !shown.has(r) : r < b.r1 || r > b.r2) continue;
+    if (width < row.size) for (let c = b.c1; c <= b.c2; c++) add(row.get(c));
+    else for (const [c, cell] of row) if (c >= b.c1 && c <= b.c2) add(cell);
+  }
+  return st;
 }
 
 /** Bounds per run of consecutive stored rows (ascending) in `rows`. */

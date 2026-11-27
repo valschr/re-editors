@@ -21,6 +21,7 @@ import {
   selRange,
   selRanges,
   selRows,
+  selectionStats,
   single,
   tagSuggestions,
   tagToken,
@@ -281,4 +282,63 @@ test("closeParens appends missing closing parentheses of a formula", () => {
   expect(closeParens("=SUM(A1)")).toBe("=SUM(A1)");
   expect(closeParens("(text")).toBe("(text");
   expect(closeParens('=CONCAT("(')).toBe('=CONCAT("('); // open string: leave as typed
+});
+
+describe("selectionStats", () => {
+  const wb = createWorkbook();
+  wb.apply([
+    {
+      op: "set",
+      range: "A1",
+      values: [
+        ["Item", "Cost"],
+        ["Rent", 1200],
+        ["Food", 450],
+        ["Misc", "n/a"],
+        ["Total", "=SUM(B2:B3)"],
+      ],
+    },
+  ]);
+  const sheet = () => wb.activeSheet;
+  const view = () => ({ rows: 1000, cols: 26, order: wb.visibleRows() });
+  const sel = (a: [number, number], f: [number, number], mode?: "cols" | "rows") => ({
+    anchor: { row: a[0], col: a[1] },
+    focus: { row: f[0], col: f[1] },
+    ...(mode ? { mode } : {}),
+  });
+
+  test("null for a single cell", () => {
+    expect(selectionStats(sheet(), sel([1, 1], [1, 1]), view())).toBeNull();
+  });
+
+  test("sums numbers and formula results; text counts but does not add", () => {
+    expect(selectionStats(sheet(), sel([1, 1], [4, 1]), view())).toEqual({
+      count: 4,
+      nums: 3,
+      sum: 3300,
+    });
+  });
+
+  test("whole columns and rows", () => {
+    expect(selectionStats(sheet(), sel([0, 1], [0, 1], "cols"), view())).toEqual({
+      count: 5,
+      nums: 3,
+      sum: 3300,
+    });
+    expect(selectionStats(sheet(), sel([1, 0], [2, 0], "rows"), view())).toEqual({
+      count: 4,
+      nums: 2,
+      sum: 1650,
+    });
+  });
+
+  test("only displayed rows count in a filtered view", () => {
+    wb.apply([{ op: "filter", column: "A", equals: "Food" }]);
+    expect(selectionStats(sheet(), sel([0, 1], [0, 1], "cols"), view())).toEqual({
+      count: 2,
+      nums: 1,
+      sum: 450,
+    });
+    wb.apply([{ op: "clearFilter" }]);
+  });
 });

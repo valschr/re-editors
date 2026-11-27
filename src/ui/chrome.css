@@ -451,6 +451,22 @@
   color: var(--ss-foreground);
 }
 
+.ss-stats {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  padding: 0 6px 0 8px;
+  color: var(--ss-muted-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ss-stats b {
+  color: var(--ss-foreground);
+  font-weight: 500;
+}
+
 .ss-tabs {
   display: flex;
   flex: 1 1 auto;
