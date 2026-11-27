@@ -1,0 +1,131 @@
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { defineConfig } from "vite-plus";
+
+/**
+ * Rolldown plugin for the UMD build. `import css from "./x.css?inline"` yields
+ * the minified stylesheet as a string (src/umd.ts injects it); a plain
+ * `import "./x.css"` becomes an empty module, so the build emits no CSS file.
+ *
+ * Injection lives in src/umd.ts rather than here because the package.json
+ * `sideEffects` field would otherwise tree-shake a side-effect-only module.
+ */
+function inlineCss() {
+  // Virtual ids must not mention "css", or the built-in CSS pipeline claims them.
+  const PREFIX = "\0resheet-style:";
+  return {
+    name: "resheet:inline-css",
+    resolveId(source: string, importer?: string) {
+      if (!importer || !/\.css(\?inline)?$/.test(source)) return null;
+      const inline = source.endsWith("?inline");
+      const path = resolve(dirname(importer), source.replace(/\?inline$/, ""));
+      return `${PREFIX}${inline ? "inline" : "plain"}:${Buffer.from(path).toString("base64url")}`;
+    },
+    async load(id: string) {
+      if (!id.startsWith(PREFIX)) return null;
+      const [mode, encoded] = id.slice(PREFIX.length).replace(/\?.*$/, "").split(":");
+      if (mode !== "inline") return { code: "export {};", moduleType: "js" as const };
+      const css = (await readFile(Buffer.from(encoded!, "base64url").toString(), "utf8"))
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\s*\n\s*/g, "");
+      return { code: `export default ${JSON.stringify(css)};`, moduleType: "js" as const };
+    },
+  };
+}
+
+export default defineConfig({
+  staged: {
+    "*": "vp check --fix",
+  },
+
+  // `vp dev` serves examples/demo; JSX is compiled by Oxc using tsconfig's jsxImportSource.
+  oxc: {
+    jsx: { runtime: "automatic", importSource: "preact" },
+  },
+
+  pack: [
+    // ESM for bundlers: `resheet`, `resheet/core`, `resheet/styles.css`.
+    {
+      entry: { index: "src/index.ts", core: "src/core/index.ts" },
+      format: "esm",
+      platform: "neutral",
+      target: "es2022",
+      dts: { generator: "tsgo" },
+      deps: { neverBundle: [/^preact(\/|$)/] },
+      css: { fileName: "styles.css" },
+      clean: true,
+    },
+    // UMD for script tags and artifacts: Preact and CSS are bundled in.
+    {
+      entry: { resheet: "src/umd.ts" },
+      format: "umd",
+      globalName: "Resheet",
+      platform: "browser",
+      target: "es2020",
+      minify: true,
+      clean: false,
+      deps: { alwaysBundle: [/^preact(\/|$)/], onlyBundle: [/^preact(\/|$)/] },
+      outExtensions: () => ({ js: ".js" }),
+      plugins: [inlineCss()],
+    },
+  ],
+
+  test: {
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "core",
+          include: ["src/core/**/*.test.ts", "src/formula/**/*.test.ts"],
+          environment: "node",
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "ui",
+          include: ["src/ui/**/*.test.{ts,tsx}", "src/*.test.{ts,tsx}"],
+          environment: "happy-dom",
+        },
+      },
+    ],
+  },
+
+  lint: {
+    ignorePatterns: ["dist/**"],
+    plugins: ["typescript", "unicorn", "oxc", "import", "react"],
+    options: {
+      typeAware: true,
+      typeCheck: true,
+    },
+    rules: {
+      "no-eval": "error",
+      "no-new-func": "error",
+      "react/react-in-jsx-scope": "off",
+    },
+    overrides: [
+      {
+        // Architecture rule: the headless core and formula engine stay free of UI code.
+        files: ["src/core/**", "src/formula/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["preact", "preact/*", "**/ui/**", "../ui", "../../ui"],
+                  message: "core/ and formula/ must not import UI code (see AGENTS.md).",
+                },
+              ],
+            },
+          ],
+          "no-restricted-globals": ["error", "window", "document", "navigator", "HTMLElement"],
+        },
+      },
+    ],
+  },
+
+  fmt: {
+    ignorePatterns: ["dist/**", "pnpm-lock.yaml", "plan.md"],
+  },
+});
