@@ -194,6 +194,12 @@ importers:
 
   .:
     devDependencies:
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@types/node@26.6.11)(@vitest/ui@5.1.1)(happy-dom@21.0.4)(typescript@7.0.2)
+
+  apps/resheet:
+    devDependencies:
       '@testing-library/preact':
         specifier: ^3.2.6
         version: 3.2.6(preact@11.2.0)

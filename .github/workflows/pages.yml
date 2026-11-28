@@ -1,6 +1,6 @@
 name: Demo (GitHub Pages)
 
-# Builds examples/demo as a static site and publishes it to GitHub Pages.
+# Builds apps/resheet/examples/demo as a static site and publishes it to GitHub Pages.
 # One-time setup: Settings -> Pages -> Source: "GitHub Actions".
 
 on:
@@ -28,11 +28,12 @@ jobs:
           cache: true
       # Relative base (./), so the site works under /<repo>/ without configuration.
       - run: vp run demo:build
+        working-directory: apps/resheet
         env:
           VITE_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: site
+          path: apps/resheet/site
 
   deploy:
     needs: build
