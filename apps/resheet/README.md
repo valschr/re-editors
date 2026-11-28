@@ -100,7 +100,7 @@ Everything stays in your browser: the workbook is saved to `localStorage` after
 each change and restored on the next visit. **Reset** brings back the example.
 Workbooks above 100,000 cells are not saved (browsers cap storage at about 5 MB).
 
-Status: early release (`0.3.0`) on npm as [`@valschr/resheet`](https://www.npmjs.com/package/@valschr/resheet). See [plan.md](plan.md) for the build plan.
+Status: early release (`0.4.0`) on npm as [`@valschr/resheet`](https://www.npmjs.com/package/@valschr/resheet). See [plan.md](plan.md) for the build plan.
 
 ## Quick start
 
