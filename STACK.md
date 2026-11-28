@@ -1,9 +1,16 @@
-# The re- stack: philosophy
+# re/: philosophy
 
-resheet (spreadsheets), reslide (slides) and redoc (documents) are one family:
+re/ ("re-slash") is the family: re/sheet (spreadsheets), re/slide (slides)
+and re/doc (documents). They are
 editors that AI agents can build and change reliably, and that people can edit
 like the tools they already know. This file explains how the stack thinks.
 Read it before you write a plan.md or any code for a new member.
+
+**Naming.** In prose, headings, logos and READMEs, write the brand as `re/` and
+the products as `re/sheet`, `re/slide`, `re/doc`. A slash cannot appear in
+package, repo, folder or identifier names, so those drop it: `resheet`,
+`reslide`, `redoc`, `@valschr/resheet`, `apps/reslide`, UMD globals
+`Resheet`, `Reslide`, `Redoc`, CSS prefixes per product.
 
 resheet is the reference implementation. When this file and resheet disagree,
 ask the owner; when this file is silent, do what resheet does.
