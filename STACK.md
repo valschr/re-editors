@@ -178,15 +178,26 @@ the tarball.
 - **Products may import each other** (for example redoc embedding resheet)
   through the workspace, never through a published version.
 
+## Decided for reslide and redoc
+
+- **No live embedding.** reslide and redoc do not embed a live resheet. A
+  table in a slide or a document is that product's own content.
+- **Export formats for v1:** docx (redoc) and pptx (reslide), written in core
+  with no dependencies, like resheet's xlsx export. PDF, Markdown and HTML
+  export go in LATER.md.
+- **Repository:** the workspace stays in the `resheet` GitHub repo.
+
 ## Open questions for the owner
 
-Answer these before building reslide or redoc:
-
-1. **Addressing.** reslide: slides by index or id, elements by id, positions
-   in px on a fixed 1920×1080 canvas? redoc: blocks with stable ids, inline
-   formatting as Markdown or as runs with marks?
-2. **Embedding.** Should redoc and reslide embed a live resheet, or only a
-   static table from one?
-3. **Export formats** for v1: pptx and docx, PDF, Markdown, HTML?
-4. **Repository name.** The workspace lives in the `resheet` GitHub repo.
-   Rename it (for example `re`), or keep it?
+1. **Addressing:** how an operation names a slide, an element on a slide, or a
+   piece of a document. Proposal, not yet decided:
+   - reslide: slides and elements have stable ids the agent may choose
+     (`"id": "intro"`), as in the Google Slides API; slides also accept a
+     1-based index. Slides are built from named layouts with placeholders
+     (title, body, image); free placement uses x, y, width and height in px on
+     a fixed 1920×1080 canvas.
+   - redoc: a document is a list of blocks (heading, paragraph, list item,
+     table, image, divider) with stable ids; operations insert, replace, move
+     and delete blocks by id. Text is written and read as inline Markdown
+     (`**bold**`, `*italic*`, links) and stored as runs with marks. No
+     character offsets.
