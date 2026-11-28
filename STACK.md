@@ -81,8 +81,8 @@ from a script tag and from `file://`.
   one global (`Resheet`, `Reslide`, `Redoc`) with a `mount(el, props)` helper,
   and fetches nothing at runtime: no fonts, images or stylesheets.
 - **A size budget in CI.** Set a gzip limit for the UMD file, fail CI above it,
-  and raise it only on purpose with a note. resheet: 58.5 kB measured against a
-  62 kB limit.
+  and raise it only on purpose with a note (resheet's limit and measured size
+  are in `apps/resheet/scripts/size.ts` and its README).
 - **Performance targets are measured, not assumed.** Name the scale in plan.md
   (resheet: 50,000 rows by 50 columns, virtualized DOM) and report the
   measured result.
@@ -109,6 +109,10 @@ knows one repo knows them all.
 
 - **Toolchain:** Vite+ (`vp`): Vite, Vitest, Oxlint, Oxfmt, tsdown; pnpm;
   TypeScript strict; Preact 11 (explicit `px` units, `class`).
+- **Monorepo:** one pnpm workspace. Each product is an app in `apps/<name>/`
+  with its own `package.json`, `vite.config.ts`, `tsconfig.json`, `AGENTS.md`
+  and `CLAUDE.md` (`@AGENTS.md`), and is published on its own. See the root
+  `AGENTS.md` for workspace commands.
 - **Package:** `@valschr/<name>` with entries `.`, `/core`, `/react`,
   `/styles.css`, plus the UMD file and type declarations.
 - **Repo files:** `plan.md` (goal, scope, settled decisions, milestones),
@@ -146,17 +150,43 @@ The three products should feel like one product to agents and people.
 - Content should be able to move between them: a resheet range as a table in
   redoc or a chart in reslide is the long-term direction.
 
+## Shared code (decided: monorepo)
+
+The owner chose one monorepo for all three products. Code they share lives in
+an internal workspace package, `packages/kit` (`@valschr/kit`, `"private":
+true`), that is **never published**. Each product's build inlines what it uses,
+so every published package still has zero runtime dependencies; list the kit
+under `devDependencies` and make sure `pack:check` finds no import of it in
+the tarball.
+
+- **Share infrastructure and the look, not domain logic.** Candidates:
+  - the batch engine: validate all, execute, record inverses, history,
+    subscribe; plus the `ApplyResult` and error shapes and their message helpers
+  - the zip writer and CRC-32 (xlsx, pptx and docx are all zip files)
+  - theme tokens, base CSS, Lucide icons, menus and popovers
+  - the UMD entry, the React wrapper, the lazy handle proxy (`delegate.ts`)
+  - the scripts: size, UMD smoke, pack check, artifact page, README guide
+- **Stays in each app:** the data model, the operations and their validation,
+  rendering (grid, slide canvas, text editor) and the file-format writer.
+- **Extract on the second use, not before.** Move code into the kit when a
+  second product needs it unchanged. Do not design the kit ahead of time.
+- **Moving code out of resheet must not change resheet.** Its tests, size and
+  public exports stay the same; check with `vp run -r test` and its size and
+  pack checks.
+- **The kit follows the core rules.** Parts used by `core/` have no DOM and no
+  Preact; UI parts live under a separate entry (`@valschr/kit/ui`).
+- **Products may import each other** (for example redoc embedding resheet)
+  through the workspace, never through a published version.
+
 ## Open questions for the owner
 
 Answer these before building reslide or redoc:
 
-1. **Shared code.** Each repo copies what it needs from resheet (zip writer,
-   history, popover, icons, tokens), or a monorepo with a shared internal
-   package that is inlined at build time (so the zero-runtime-dependency rule
-   holds)?
-2. **Addressing.** reslide: slides by index or id, elements by id, positions
+1. **Addressing.** reslide: slides by index or id, elements by id, positions
    in px on a fixed 1920×1080 canvas? redoc: blocks with stable ids, inline
    formatting as Markdown or as runs with marks?
-3. **Embedding.** Should redoc and reslide embed a live resheet, or only a
+2. **Embedding.** Should redoc and reslide embed a live resheet, or only a
    static table from one?
-4. **Export formats** for v1: pptx and docx, PDF, Markdown, HTML?
+3. **Export formats** for v1: pptx and docx, PDF, Markdown, HTML?
+4. **Repository name.** The workspace lives in the `resheet` GitHub repo.
+   Rename it (for example `re`), or keep it?
