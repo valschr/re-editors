@@ -374,6 +374,29 @@
   cursor: crosshair;
   pointer-events: auto;
 }
+.ss-flash {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px solid var(--ss-primary);
+  background: color-mix(in srgb, var(--ss-primary) 22%, transparent);
+  animation: ss-flash 1500ms ease-in forwards;
+}
+@keyframes ss-flash {
+  0%,
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ss-flash {
+    animation: none;
+  }
+}
 .ss-findhit {
   position: absolute;
   z-index: 1;

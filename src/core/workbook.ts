@@ -58,6 +58,21 @@ export interface ChangeEvent {
   structural: boolean;
   ops?: Op[];
   source: "apply" | "undo" | "redo" | "view";
+  /** Who made the change: the `origin` given to apply (undo and redo keep it). The UI uses "user". */
+  origin?: string;
+}
+
+export interface ApplyOptions {
+  /**
+   * Who is making the change, e.g. "agent" or "user" (the built-in UI uses
+   * "user"). Reported on change events; `undo({ origin })` undoes only these.
+   */
+  origin?: string;
+}
+
+/** Limits undo/redo to the steps of one origin (`undefined` matches apply calls without one). */
+export interface HistoryOptions {
+  origin?: string | undefined;
 }
 
 export type Listener = (event: ChangeEvent) => void;
@@ -98,14 +113,22 @@ export interface WorkbookOptions extends EngineOptions {
 
 export interface Workbook {
   /** Validates then applies a batch atomically; one undo step. */
-  apply(ops: readonly Op[] | Op): ApplyResult;
+  apply(ops: readonly Op[] | Op, opts?: ApplyOptions): ApplyResult;
   snapshot(): WorkbookSnapshot;
   /** Reads a range ("A1:C10", "Budget!A:C"); omitted = the used range of the tab. */
   read(range?: string, opts?: ReadOptions): ReadResult;
-  undo(): boolean;
-  redo(): boolean;
-  canUndo(): boolean;
-  canRedo(): boolean;
+  /**
+   * Undoes the last step, or with `{ origin }` the last step of that origin even
+   * when other origins changed the workbook since. Returns false when there is
+   * nothing to undo, or when a later step of another origin depends on it (it
+   * touched the same cells, inserted/deleted rows, columns or tabs, or both
+   * changed layout such as widths, filters or frozen panes).
+   */
+  undo(opts?: HistoryOptions): boolean;
+  /** Redoes the last undone step (of `origin`, when given) by re-applying its ops. */
+  redo(opts?: HistoryOptions): boolean;
+  canUndo(opts?: HistoryOptions): boolean;
+  canRedo(opts?: HistoryOptions): boolean;
   subscribe(listener: Listener): () => void;
   toCSV(tab?: string, opts?: CsvOptions): string;
   /** Replaces the tab's content (creating the tab if missing) through apply. */
@@ -134,6 +157,31 @@ interface Entry {
   activeId: string;
   /** Sheet ids created by the batch (redo reuses them). */
   ids: string[];
+  origin: string | undefined;
+  /** Cells the step wrote, as "sheetId:row:col". */
+  keys: Set<string>;
+  /** Rows, columns or tabs changed (cell positions moved). */
+  rebuild: boolean;
+  /** Layout changed (widths, filters, sort, frozen panes, sheet size). */
+  layout: boolean;
+}
+
+const stepInfo = (tx: Tx) => ({
+  keys: new Set(tx.touched.map((k) => `${k.sheetId}:${k.row}:${k.col}`)),
+  rebuild: tx.rebuild,
+  layout: tx.layout,
+});
+
+/** Whether step `e` can be undone while the steps `later` stay applied. */
+function independent(e: Entry, later: Entry[]): boolean {
+  if (!later.length) return true;
+  if (e.rebuild) return false;
+  for (const l of later) {
+    if (l.rebuild || (l.layout && e.layout)) return false;
+    const [small, big] = l.keys.size < e.keys.size ? [l.keys, e.keys] : [e.keys, l.keys];
+    for (const k of small) if (big.has(k)) return false;
+  }
+  return true;
 }
 
 const CHANGED_CAP = 1000;
@@ -198,7 +246,12 @@ export function createWorkbook(
    * plus formula cells whose value changed. If the engine throws, rolls the tx
    * back (no notification) and rethrows.
    */
-  function commit(tx: Tx, source: ChangeEvent["source"], ops?: Op[]): CellKey[] {
+  function commit(
+    tx: Tx,
+    source: ChangeEvent["source"],
+    ops: Op[] | undefined,
+    origin: string | undefined,
+  ): CellKey[] {
     let recomputed: CellKey[];
     try {
       recomputed = tx.rebuild ? engine.rebuild() : engine.update(tx.inputs);
@@ -214,7 +267,13 @@ export function createWorkbook(
     const changed = recomputed.length ? tx.touched.concat(recomputed) : tx.touched;
     version++;
     visible.clear();
-    notify({ changed, structural: tx.layout, ...(ops && { ops }), source });
+    notify({
+      changed,
+      structural: tx.layout,
+      ...(ops && { ops }),
+      source,
+      ...(origin !== undefined && { origin }),
+    });
     return changed;
   }
 
@@ -258,7 +317,8 @@ export function createWorkbook(
     };
   }
 
-  function apply(input: readonly Op[] | Op): ApplyResult {
+  function apply(input: readonly Op[] | Op, opts: ApplyOptions = {}): ApplyResult {
+    const origin = typeof opts.origin === "string" ? opts.origin : undefined;
     const raw: unknown = input;
     const ops = (Array.isArray(raw) ? raw : [raw]) as unknown[];
     const errors = validateOps(ops);
@@ -270,11 +330,15 @@ export function createWorkbook(
     if (!("tx" in out)) return { ok: false, errors: [out] };
     let keys: CellKey[];
     try {
-      keys = commit(out.tx, "apply", copy);
+      keys = commit(out.tx, "apply", copy, origin);
     } catch (e) {
       return { ok: false, errors: [internal(-1, copy, e)] };
     }
-    history.record({ ops: copy, log: out.tx.log, activeId, ids: out.ids });
+    // A new step clears the redo steps of its own origin only.
+    history.record(
+      { ops: copy, log: out.tx.log, activeId, ids: out.ids, origin, ...stepInfo(out.tx) },
+      (e) => e.origin !== origin,
+    );
     return result(keys);
   }
 
@@ -342,32 +406,46 @@ export function createWorkbook(
     return res;
   }
 
-  function undo(): boolean {
-    const entry = history.undoStack.pop();
-    if (!entry) return false;
+  /** Index of the newest entry of `opts.origin` (any entry without opts), or -1. */
+  const lastOf = (stack: Entry[], opts?: HistoryOptions): number => {
+    if (!opts || !("origin" in opts)) return stack.length - 1;
+    for (let i = stack.length - 1; i >= 0; i--) if (stack[i]!.origin === opts.origin) return i;
+    return -1;
+  };
+  const undoIndex = (opts?: HistoryOptions): number => {
+    const st = history.undoStack;
+    const i = lastOf(st, opts);
+    return i >= 0 && independent(st[i]!, st.slice(i + 1)) ? i : -1;
+  };
+
+  function undo(opts?: HistoryOptions): boolean {
+    const i = undoIndex(opts);
+    if (i < 0) return false;
+    const [entry] = history.undoStack.splice(i, 1) as [Entry];
     const tx = revert(entry.log);
     try {
-      commit(tx, "undo");
+      commit(tx, "undo", undefined, entry.origin);
     } catch {
-      history.undoStack.push(entry);
+      history.undoStack.splice(i, 0, entry);
       return false;
     }
     history.redoStack.push(entry);
     return true;
   }
 
-  function redo(): boolean {
-    const entry = history.redoStack.pop();
-    if (!entry) return false;
+  function redo(opts?: HistoryOptions): boolean {
+    const i = lastOf(history.redoStack, opts);
+    if (i < 0) return false;
+    const [entry] = history.redoStack.splice(i, 1) as [Entry];
     if (state.sheets.some((s) => s.id === entry.activeId)) state.activeSheetId = entry.activeId;
     const out = run(entry.ops, entry.ids);
     if (!("tx" in out)) return false;
     try {
-      commit(out.tx, "redo", entry.ops);
+      commit(out.tx, "redo", entry.ops, entry.origin);
     } catch {
       return false;
     }
-    entry.log = out.tx.log;
+    Object.assign(entry, { log: out.tx.log }, stepInfo(out.tx));
     history.undoStack.push(entry);
     return true;
   }
@@ -378,8 +456,8 @@ export function createWorkbook(
     undo,
     redo,
     snapshot: () => toSnapshot(state),
-    canUndo: () => history.undoStack.length > 0,
-    canRedo: () => history.redoStack.length > 0,
+    canUndo: (opts) => undoIndex(opts) >= 0,
+    canRedo: (opts) => lastOf(history.redoStack, opts) >= 0,
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

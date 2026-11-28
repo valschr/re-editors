@@ -46,6 +46,8 @@ export function fakeUi(wb: Workbook = createWorkbook(), readOnly = false): FakeU
     startEdit: vi.fn<(initialText?: string) => void>(),
     undo: () => !ui.readOnly && wb.undo(),
     redo: () => !ui.readOnly && wb.redo(),
+    canUndo: () => wb.canUndo(),
+    canRedo: () => wb.canRedo(),
     activateTab(id) {
       wb.setActiveTab(id);
       ui.focusGrid();

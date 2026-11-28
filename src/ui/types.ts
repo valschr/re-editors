@@ -3,8 +3,10 @@
 // FilterMenu, FilterChips). Change only with the project manager.
 
 import type {
+  ApplyOptions,
   ApplyResult,
   CellAddr,
+  HistoryOptions,
   Op,
   ReadResult,
   Workbook,
@@ -44,9 +46,12 @@ export interface UiController {
   openFilterMenu(col: number, anchor: DOMRect): void;
   /** Starts editing the active cell (e.g. after a toolbar action). */
   startEdit(initialText?: string): void;
-  /** Undo / redo one batch; false (no-op) when readOnly or nothing to do. */
+  /** Undo / redo one batch (only "user" steps with undoScope "user"); false when readOnly or nothing to do. */
   undo(): boolean;
   redo(): boolean;
+  /** Whether undo / redo would do something (same scope as undo and redo). */
+  canUndo(): boolean;
+  canRedo(): boolean;
   /**
    * Switches to a tab by id. While a formula is being edited, only the view
    * switches (the edit stays open so cells there can be referenced).
@@ -78,11 +83,19 @@ export interface FilterMenuProps extends ChromeProps {
  */
 export interface SpreadsheetHandle {
   readonly workbook: Workbook;
-  apply(ops: Op[] | Op): ApplyResult;
+  /** Applies ops; pass `{ origin: "agent" }` so change events and per-origin undo can tell agent edits apart. */
+  apply(ops: Op[] | Op, opts?: ApplyOptions): ApplyResult;
   snapshot(): WorkbookSnapshot;
   read(range?: string, opts?: { tab?: string; maxRows?: number }): ReadResult;
-  undo(): boolean;
-  redo(): boolean;
+  /** Undoes the last step, or the last step of `{ origin }` (see Workbook.undo). */
+  undo(opts?: HistoryOptions): boolean;
+  redo(opts?: HistoryOptions): boolean;
+  /**
+   * Briefly highlights ranges ("B2", "A1:C3", "Budget!B4"), e.g. the cells an
+   * agent just changed: `flash(result.changed)`. Ranges on other tabs show if
+   * that tab is opened while the highlight lasts. Default duration 1500 ms.
+   */
+  flash(ranges: string | readonly string[], opts?: { duration?: number }): void;
   /** Moves the selection (A1 on the active sheet, or "Tab!A1") and scrolls it into view. */
   select(range: string): void;
   focus(): void;
@@ -93,8 +106,22 @@ export interface SpreadsheetProps {
   workbook?: Workbook;
   /** Used to create a workbook when `workbook` is not given. */
   initialSnapshot?: WorkbookSnapshot;
-  /** Called after every change (apply, undo, redo) with a fresh snapshot and the ops applied (if any). */
-  onChange?: (snapshot: WorkbookSnapshot, ops: Op[]) => void;
+  /**
+   * Called after every change (apply, undo, redo) with a fresh snapshot, the
+   * ops applied (if any), and what caused it: `origin` is "user" for edits made
+   * in the UI, or the origin passed to `apply`.
+   */
+  onChange?: (
+    snapshot: WorkbookSnapshot,
+    ops: Op[],
+    info: { source: "apply" | "undo" | "redo"; origin?: string },
+  ) => void;
+  /**
+   * What the UI's undo and redo (Ctrl/Cmd+Z, toolbar) cover: "all" steps
+   * (default), or only the "user" steps made in the UI, so an agent's edits stay
+   * when the person undoes their own.
+   */
+  undoScope?: "all" | "user";
   /**
    * Blocks editing by people (typing, paste, clear, resize, toolbar and menu
    * actions, undo/redo keys). It does not restrict the `ref` handle

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   AGENT_GUIDE,
   createWorkbook,
+  diffSnapshots,
   Spreadsheet,
   type ApplyResult,
   type Op,
@@ -180,11 +181,26 @@ function App() {
   const run = (list: Op[]) => {
     let result: ApplyResult;
     try {
-      result = target().apply(list);
+      const before = target().snapshot();
+      // Tagged "agent": the sheet's own Ctrl+Z (undoScope "user") leaves these edits alone.
+      result = target().apply(list, { origin: "agent" });
+      if (result.ok) {
+        const t = target();
+        if ("flash" in t) t.flash(result.changed);
+        const d = diffSnapshots(before, target().snapshot());
+        const diff = {
+          cells: d.cells.length,
+          ...(d.addedTabs.length && { addedTabs: d.addedTabs }),
+          ...(d.removedTabs.length && { removedTabs: d.removedTabs }),
+          ...(d.renamedTabs.length && { renamedTabs: d.renamedTabs }),
+          ...(d.settings.length && { settings: d.settings }),
+        };
+        return show({ ...result, diff }, result.formulaErrors.length > 0);
+      }
     } catch (e) {
       return show({ thrown: (e as Error).message }, true);
     }
-    show(result, !result.ok || result.formulaErrors.length > 0);
+    show(result, true);
   };
   const apply = () => {
     let parsed: unknown;
@@ -213,10 +229,13 @@ function App() {
       }
       const name = wb.getSheet("Big") ? `Big${wb.state.sheets.length}` : "Big";
       const t0 = performance.now();
-      const result = target().apply([
-        { op: "addTab", name },
-        { op: "set", range: "A1", values },
-      ]);
+      const result = target().apply(
+        [
+          { op: "addTab", name },
+          { op: "set", range: "A1", values },
+        ],
+        { origin: "agent" },
+      );
       const ms = Math.round(performance.now() - t0);
       show({ ok: result.ok, tab: name, cells: 2_500_000, applyMs: ms }, !result.ok);
     }, 30);
@@ -268,7 +287,7 @@ function App() {
       </header>
       <main class="demo-main">
         <section class="demo-sheet">
-          <Sheet workbook={wb} height="100%" ref={ref} />
+          <Sheet workbook={wb} height="100%" ref={ref} undoScope="user" />
         </section>
         <aside class="demo-panel">
           <h2>Agent console</h2>
@@ -283,10 +302,16 @@ function App() {
             <button class="btn primary" onClick={apply}>
               Apply
             </button>
-            <button class="btn" onClick={() => show({ undone: target().undo() })}>
+            <button
+              class="btn"
+              onClick={() => show({ undone: target().undo({ origin: "agent" }) })}
+            >
               Undo
             </button>
-            <button class="btn" onClick={() => show({ redone: target().redo() })}>
+            <button
+              class="btn"
+              onClick={() => show({ redone: target().redo({ origin: "agent" }) })}
+            >
               Redo
             </button>
           </div>

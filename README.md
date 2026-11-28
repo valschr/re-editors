@@ -133,11 +133,35 @@ render(
 );
 ```
 
-Props: `workbook` or `initialSnapshot`, `onChange(snapshot, ops)`, `readOnly`,
-`height` (pixels or any CSS length, default 480), `class`, and `toolbar`,
-`formulaBar`, `tabs` (set `false` to hide). A `ref` gives the imperative handle:
-`apply`, `snapshot`, `read`, `undo`, `redo`, `select(range)`, `focus()` and
-`workbook`.
+Props: `workbook` or `initialSnapshot`, `onChange(snapshot, ops, { source, origin })`,
+`readOnly`, `undoScope` (`"all"` or `"user"`), `height` (pixels or any CSS
+length, default 480), `class`, and `toolbar`, `formulaBar`, `tabs` (set `false`
+to hide). A `ref` gives the imperative handle: `apply(ops, { origin })`,
+`snapshot`, `read`, `undo({ origin })`, `redo({ origin })`, `flash(ranges)`,
+`select(range)`, `focus()` and `workbook`.
+
+### Working alongside an agent
+
+```tsx
+const res = sheet.apply(ops, { origin: "agent" }); // tag the agent's edits
+if (res.ok) sheet.flash(res.changed); // highlight what it changed
+
+<Spreadsheet undoScope="user" onChange={(snap, ops, { origin }) => {}} />;
+```
+
+- **Origins.** `apply(ops, { origin })` tags a batch. Change events and
+  `onChange` report it; edits made in the UI are tagged `"user"`.
+- **Undo per origin.** `undo({ origin: "user" })` undoes the person's last edit
+  even when the agent changed the sheet since; `undoScope="user"` makes
+  Ctrl/Cmd+Z and the toolbar do that. It returns `false` (and the button is
+  disabled) when a later edit depends on that step: it touched the same cells,
+  inserted or deleted rows, columns or tabs, or both changed layout.
+- **Flash.** `flash(ranges, { duration })` briefly outlines ranges such as
+  `"B2:C4"` or `"Budget!B4"` (1.5 s by default).
+- **Diff.** `diffSnapshots(before, after)` lists tabs added, removed and renamed,
+  changed cells (with `before`/`after`, and whether the input, style or computed
+  value changed), and changed sheet settings. Inserting a row reports the cells
+  below it as changed.
 
 `readOnly` blocks people, not the host: the `ref` handle (and the handle that
 `Resheet.mount()` returns) still applies operations, so an agent can drive a
@@ -265,13 +289,14 @@ it as `{ ops: [...] }` for a tool definition.
 `@valschr/resheet/core` has no Preact and no DOM; it runs in Node.
 
 ```ts
-import { createWorkbook } from "@valschr/resheet/core";
+import { createWorkbook, diffSnapshots, toXLSX } from "@valschr/resheet/core";
 
 const wb = createWorkbook(snapshot?);   // a WorkbookSnapshot object or JSON text
-wb.apply(ops);                          // atomic batch -> ApplyResult
+wb.apply(ops, { origin: "agent" });    // atomic batch -> ApplyResult (origin optional)
 wb.snapshot();                          // WorkbookSnapshot (plain JSON)
 wb.read("Budget!A1:C10", { maxRows }); // inputs, computed values, styles
-wb.undo(); wb.redo();
+wb.undo(); wb.redo();                   // or undo({ origin: "user" }): that origin's last step
+diffSnapshots(before, after);           // { addedTabs, removedTabs, renamedTabs, cells, settings, same }
 const off = wb.subscribe((event) => {}); // after every batch
 wb.toCSV("Budget"); wb.fromCSV(text, "Budget");
 await toXLSX(wb.state);                 // Uint8Array: .xlsx with every tab
@@ -379,15 +404,15 @@ font files are needed; the grid uses the host's sans font.
 
 ## Bundle size
 
-Measured with `vp run size` (gzip level 9) on Nov 27, 2026.
+Measured with `vp run size` (gzip level 9) on Nov 28, 2026.
 
 | File                  | Contents                                                   |    Raw |    Gzip |
 | --------------------- | ---------------------------------------------------------- | -----: | ------: |
-| `dist/resheet.umd.js` | core + UI + Preact + CSS, minified                         | 168 kB | 58.4 kB |
-| `dist/index.js`       | `@valschr/resheet`: core + UI, not minified, no Preact     | 252 kB | 75.3 kB |
-| `dist/core.js`        | `@valschr/resheet/core`, not minified                      | 128 kB | 40.5 kB |
-| `dist/react.js`       | `@valschr/resheet/react`: core + UI + Preact, not minified | 269 kB | 81.1 kB |
-| `dist/styles.css`     | `@valschr/resheet/styles.css`                              |  17 kB |  3.6 kB |
+| `dist/resheet.umd.js` | core + UI + Preact + CSS, minified                         | 173 kB | 60.1 kB |
+| `dist/index.js`       | `@valschr/resheet`: core + UI, not minified, no Preact     | 260 kB | 77.8 kB |
+| `dist/core.js`        | `@valschr/resheet/core`, not minified                      | 133 kB | 42.3 kB |
+| `dist/react.js`       | `@valschr/resheet/react`: core + UI + Preact, not minified | 277 kB | 83.6 kB |
+| `dist/styles.css`     | `@valschr/resheet/styles.css`                              |  18 kB |  3.7 kB |
 
 The ESM files are left unminified for app bundlers, which minify them. CI fails
 when the UMD file grows past 62 kB (`scripts/size.ts`).

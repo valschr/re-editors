@@ -1446,3 +1446,67 @@ describe("fill handle", () => {
     ]);
   });
 });
+
+describe("origins, undo scope and flash", () => {
+  test("UI edits are tagged 'user' in onChange; handle edits carry their origin", () => {
+    const onChange = vi.fn();
+    const { ref, key } = setup([], { onChange });
+    key("x");
+    fireEvent.keyDown(screen.getByLabelText("Edit cell"), { key: "Enter" });
+    void act(
+      () =>
+        void ref.current!.apply([{ op: "set", range: "B1", values: [[1]] }], { origin: "agent" }),
+    );
+    expect(onChange.mock.calls.map((c) => c[2])).toEqual([
+      { source: "apply", origin: "user" },
+      { source: "apply", origin: "agent" },
+    ]);
+  });
+
+  test("undoScope 'user': Ctrl+Z skips agent edits and the toolbar follows", () => {
+    const { ref, key, v } = setup([], { undoScope: "user" });
+    const undoBtn = () => screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    void act(
+      () =>
+        void ref.current!.apply([{ op: "set", range: "B1", values: [["agent"]] }], {
+          origin: "agent",
+        }),
+    );
+    expect(undoBtn().disabled).toBe(true);
+    key("m");
+    fireEvent.keyDown(screen.getByLabelText("Edit cell"), { key: "Enter" });
+    void act(
+      () =>
+        void ref.current!.apply([{ op: "set", range: "C1", values: [["agent2"]] }], {
+          origin: "agent",
+        }),
+    );
+    expect(undoBtn().disabled).toBe(false);
+    key("z", { ctrlKey: true });
+    expect(v("A1")).toBeNull();
+    expect(v("B1")).toBe("agent");
+    expect(v("C1")).toBe("agent2");
+    expect(undoBtn().disabled).toBe(true);
+    key("z", { ctrlKey: true, shiftKey: true });
+    expect(v("A1")).toBe("m");
+  });
+
+  test("flash highlights ranges, also in a sorted view, and fades out", () => {
+    vi.useFakeTimers();
+    try {
+      const { ref, grid } = setup([{ op: "set", range: "A1", values: [["H"], [3], [1], [2]] }]);
+      const boxes = () => grid.querySelectorAll<HTMLElement>(".ss-flash");
+      void act(() => ref.current!.flash(["A1", "Sheet1!B2:C3", "Nope!A1", "?"], { duration: 500 }));
+      expect(boxes()).toHaveLength(2);
+      expect(boxes()[1]!.style.animationDuration).toBe("500ms");
+      void act(() => void vi.advanceTimersByTime(600));
+      expect(boxes()).toHaveLength(0);
+      void act(() => void ref.current!.apply([{ op: "sort", column: "A", dir: "asc" }]));
+      void act(() => ref.current!.flash("A2"));
+      // A2 holds 3: displayed last (under the header row) after sorting.
+      expect(boxes()[0]!.style.top).toBe(`${3 * 28}px`);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

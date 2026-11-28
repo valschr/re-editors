@@ -82,6 +82,14 @@ Agents working on the code must follow these.
 - Writing beyond `rowCount`/`colCount` grows the sheet.
 - The active tab is view state: `wb.setActiveTab(name)` changes it without an
   undo step. `addTab` makes the new tab active and that _is_ undoable.
+- `apply(ops, { origin })` stores the origin on the undo step and on change
+  events (undo/redo events keep it). The UI applies with origin `"user"`.
+- `undo({ origin })` undoes the newest step of that origin out of order when the
+  steps above it are independent: no shared written cells, no row/column/tab
+  insert, delete or rename above it or in it, and not both changing layout
+  (widths, filters, sort, freeze, sheet size). Otherwise it returns false and
+  changes nothing. Redo re-runs the step's ops. A new step clears only the redo
+  steps of its own origin, so an agent's edit does not drop the user's redo.
 
 ## Filter and sort
 
@@ -201,6 +209,19 @@ load). Filters use the op shape (`column` letter plus one criterion).
 - Editing a tag cell, or an empty cell in a column that already holds tag cells,
   parses comma-separated text into tags. A toolbar action converts selected text
   cells to tags.
+
+## Snapshot diff
+
+`diffSnapshots(a, b)` (core) matches tabs by id (by name when ids are missing),
+compares cells by canonical JSON of input, style and stored formula value, and
+reports sheet settings (size, widths, filters, sort, tag colours, freeze, tab
+position). It does not track row moves: an insert reports the shifted cells.
+
+## Flash
+
+`handle.flash(ranges, { duration })` keeps stored-row bounds per tab and draws
+`.ss-flash` overlays (mapped to display rows like formula reference boxes) that
+fade with a CSS animation, then removes them after `duration`.
 
 ## Packages
 

@@ -8,6 +8,7 @@ import {
   type ApplyResult,
   type CellAddr,
   type ChangeEvent,
+  type HistoryOptions,
   createWorkbook,
   type Bounds,
   formatCellAddress,
@@ -19,6 +20,7 @@ import {
   parseTypedInputFormatted,
   type Workbook,
 } from "../core/index.ts";
+import { toBounds } from "../core/address.ts";
 import { type Clip, copyRange, pasteOps, readClipboard, writeClipboard } from "./clipboard.ts";
 import { type ContextKind, ContextMenu } from "./ContextMenu.tsx";
 import { type FillDir, fillOps } from "./fill.ts";
@@ -200,11 +202,53 @@ export class Ctl implements UiController {
     if (ops.length) this.apply(ops as Op[]);
   }
 
+  /** History scope of the UI's undo and redo. */
+  private scope(): HistoryOptions | undefined {
+    return this.props.undoScope === "user" ? { origin: "user" } : undefined;
+  }
   undo(): boolean {
-    return !this.readOnly && this.wb.undo();
+    return !this.readOnly && this.wb.undo(this.scope());
   }
   redo(): boolean {
-    return !this.readOnly && this.wb.redo();
+    return !this.readOnly && this.wb.redo(this.scope());
+  }
+  canUndo(): boolean {
+    return this.wb.canUndo(this.scope());
+  }
+  canRedo(): boolean {
+    return this.wb.canRedo(this.scope());
+  }
+
+  /** Highlighted ranges (stored rows) that fade out; see SpreadsheetHandle.flash. */
+  flashes: { id: number; sheetId: string; b: Bounds; ms: number }[] = [];
+  private flashN = 0;
+  timers = new Set<ReturnType<typeof setTimeout>>();
+  flash(ranges: string | readonly string[], opts: { duration?: number } = {}): void {
+    const ms = Math.max(100, Math.min(opts.duration ?? 1500, 60_000));
+    const list = (typeof ranges === "string" ? [ranges] : ranges).slice(0, 1000);
+    const added: number[] = [];
+    for (const text of list) {
+      const r = typeof text === "string" ? parseRange(text) : null;
+      const sheet = r && (r.sheet === undefined ? this.wb.activeSheet : this.wb.getSheet(r.sheet));
+      if (!r || !sheet) continue;
+      const id = ++this.flashN;
+      added.push(id);
+      this.flashes.push({
+        id,
+        sheetId: sheet.id,
+        b: toBounds(r, sheet.rowCount, sheet.colCount),
+        ms,
+      });
+    }
+    if (!added.length) return;
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      const gone = new Set(added);
+      this.flashes = this.flashes.filter((f) => !gone.has(f.id));
+      this.update();
+    }, ms);
+    this.timers.add(t);
+    this.update();
   }
 
   /** Switches tabs. While a formula is edited, only the view moves (to point at cells there). */
@@ -243,7 +287,7 @@ export class Ctl implements UiController {
         ok: false,
         errors: [{ index: -1, op: ops, code: "readOnly", message: "the spreadsheet is read-only" }],
       };
-    return this.wb.apply(ops);
+    return this.wb.apply(ops, { origin: "user" });
   }
 
   focusGrid(): void {
@@ -299,7 +343,11 @@ export class Ctl implements UiController {
     if (ed && (ed.away ? !this.wb.getSheet(ed.sheetId) : ed.sheetId !== s.id)) this.edit = null;
     this.uiVer++;
     const cb = this.props.onChange;
-    if (cb && e.source !== "view") cb(this.wb.snapshot(), e.ops ?? []);
+    if (cb && e.source !== "view")
+      cb(this.wb.snapshot(), e.ops ?? [], {
+        source: e.source,
+        ...(e.origin !== undefined && { origin: e.origin }),
+      });
   }
 
   setSel(sel: Sel, scroll = false): void {
@@ -876,11 +924,12 @@ export class Ctl implements UiController {
     const wb = this.wb;
     return {
       workbook: wb,
-      apply: (ops) => wb.apply(ops),
+      apply: (ops, opts) => wb.apply(ops, opts),
       snapshot: () => wb.snapshot(),
       read: (range, opts) => wb.read(range, opts),
-      undo: () => wb.undo(),
-      redo: () => wb.redo(),
+      undo: (opts) => wb.undo(opts),
+      redo: (opts) => wb.redo(opts),
+      flash: (ranges, opts) => this.flash(ranges, opts),
       select: (range) => void this.select(range),
       focus: () => this.focusGrid(),
     };
@@ -909,6 +958,8 @@ export function Spreadsheet(props: SpreadsheetProps & { ref?: Ref<SpreadsheetHan
     return () => {
       for (const t of types) document.removeEventListener(t, c.onClip);
       window.removeEventListener("mouseup", up);
+      for (const t of c.timers) clearTimeout(t);
+      c.timers.clear();
     };
   }, [c]);
   c.syncSel();

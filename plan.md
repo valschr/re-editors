@@ -34,7 +34,7 @@ This plan is written for a coding agent. Sections marked as decisions are settle
 
 - Smooth scrolling and editing at 50,000 rows by 50 columns
 - Zero runtime dependencies; Preact 11 as the only peer dependency
-- Bundle size goal: under 40 kB gzipped for core plus UI. Treat this as a goal to measure against, and report the real number. **Measured (Nov 27, 2026):** core plus UI 38.3 kB of minified JS with Preact external, plus 3.2 kB CSS; the self-contained UMD with Preact is 58.4 kB (after number formats, find and replace, freeze panes, fill handle and tag manager). CI budget for the UMD file: 62 kB.
+- Bundle size goal: under 40 kB gzipped for core plus UI. Treat this as a goal to measure against, and report the real number. **Measured (Nov 27, 2026):** core plus UI 38.3 kB of minified JS with Preact external, plus 3.2 kB CSS; the self-contained UMD with Preact is 60.1 kB (Nov 28, after origins, per-origin undo, snapshot diff and flash). CI budget for the UMD file: 62 kB.
 
 ## Settled decisions
 

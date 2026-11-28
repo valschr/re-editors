@@ -200,10 +200,10 @@ export function Toolbar({ ui, version }: ChromeProps) {
 
   return (
     <div class="ss-toolbar" role="toolbar" aria-label="Spreadsheet toolbar">
-      <ToolButton label="Undo" disabled={readOnly || !wb.canUndo()} onClick={history(false)}>
+      <ToolButton label="Undo" disabled={readOnly || !ui.canUndo()} onClick={history(false)}>
         <Undo2 />
       </ToolButton>
-      <ToolButton label="Redo" disabled={readOnly || !wb.canRedo()} onClick={history(true)}>
+      <ToolButton label="Redo" disabled={readOnly || !ui.canRedo()} onClick={history(true)}>
         <Redo2 />
       </ToolButton>
       <Sep />

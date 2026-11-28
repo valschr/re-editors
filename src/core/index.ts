@@ -6,8 +6,10 @@ export const VERSION = "0.2.0";
 
 export {
   createWorkbook,
+  type ApplyOptions,
   type ApplyResult,
   type ChangeEvent,
+  type HistoryOptions,
   type CsvOptions,
   type FormulaError,
   type Listener,
@@ -89,4 +91,11 @@ export { inputToEditText, parseTypedInput, parseTypedInputFormatted, splitTags }
 export { opsSchema, opsToolSchema } from "./schema.ts";
 export { AGENT_GUIDE } from "./guide.ts";
 export { toXLSX, XLSX_TYPE } from "./xlsx.ts";
+export {
+  diffSnapshots,
+  type CellChange,
+  type DiffCell,
+  type SheetSetting,
+  type SnapshotDiff,
+} from "./diff.ts";
 export type { CellKey } from "../formula/types.ts";

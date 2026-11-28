@@ -320,6 +320,7 @@ export function Grid({ c }: { c: Ctl }) {
   const fill = c.fill;
   const handle = !ro && !any && !sel.mode && !fill ? db : null;
   const hits = c.find ? c.findHits : [];
+  const flashes = c.flashes.filter((f) => f.sheetId === sheet.id);
   const overlays = (d0: number, d1: number, k0: number, k1: number, fR: boolean, fC: boolean) => {
     const out = [];
     for (const m of hits)
@@ -353,6 +354,17 @@ export function Grid({ c }: { c: Ctl }) {
       out.push(
         <div key="act" class="ss-act" style={rect(ad, sel.anchor.col, ad, sel.anchor.col)} />,
       );
+    for (const f of flashes) {
+      const span = displaySpan(view, f.b.r1, f.b.r2);
+      if (!span || f.b.c1 >= view.cols) continue;
+      out.push(
+        <div
+          key={`fl${f.id}`}
+          class="ss-flash"
+          style={`${rect(span[0], f.b.c1, span[1], Math.min(f.b.c2, view.cols - 1))};animation-duration:${f.ms}ms`}
+        />,
+      );
+    }
     refs.forEach((r, i) => {
       const { start, end } = r.range;
       if ((r.range.sheet ?? home).toLowerCase() !== lname) return;

@@ -113,10 +113,10 @@ export class History<E> {
     this.limit = limit;
   }
 
-  /** Records a new step; clears redo. */
-  record(entry: E): void {
+  /** Records a new step; clears redo (except the entries `keepRedo` returns true for). */
+  record(entry: E, keepRedo?: (e: E) => boolean): void {
     this.undoStack.push(entry);
     if (this.undoStack.length > this.limit) this.undoStack.shift();
-    this.redoStack.length = 0;
+    this.redoStack = keepRedo ? this.redoStack.filter(keepRedo) : [];
   }
 }
