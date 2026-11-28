@@ -15,6 +15,7 @@ import {
   parseTypedInput,
   type Sheet,
   toClipboard,
+  styleAt,
 } from "../core/index.ts";
 import { shiftFormula } from "../formula/index.ts";
 
@@ -42,7 +43,14 @@ export function copyRange(sheet: Sheet, b: Bounds, cut = false, rows?: number[])
     const tr: string[] = [];
     for (let c = b.c1; c <= b.c2; c++) {
       const cell = row?.get(c);
-      cr.push(cell && structuredClone(cell));
+      // The style the cell shows (format ranges included) travels with it.
+      const copy = cell && structuredClone(cell);
+      const st = copy && styleAt(sheet, r, c, cell);
+      if (copy) {
+        if (st) copy.style = st;
+        else delete copy.style;
+      }
+      cr.push(copy);
       tr.push(formatComputed(cellValue(cell)));
     }
     cells.push(cr);

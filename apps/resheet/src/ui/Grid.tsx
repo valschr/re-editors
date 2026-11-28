@@ -22,6 +22,9 @@ import {
   ROW_HEIGHT as H,
   type Sheet,
   tagColor,
+  shownStyle,
+  styleAt,
+  type CellStyle,
 } from "../core/index.ts";
 import { referencedRanges } from "../formula/index.ts";
 import { CellEditor } from "./CellEditor.tsx";
@@ -47,9 +50,9 @@ const MIN_WIDTH = 24;
 export function cellContent(
   sheet: Sheet,
   cell: Cell | undefined,
+  st: CellStyle | undefined = shownStyle(cell?.style),
 ): [string, ComponentChildren, (string | undefined)?] {
   const input = cell?.input;
-  const st = cell?.style;
   let cls = "ss-cell";
   if (st?.bold) cls += " ss-b";
   if (st?.italic) cls += " ss-i";
@@ -92,7 +95,11 @@ class Row extends Component<RowProps> {
     const cells = sheet.rows.get(row);
     const out = [];
     for (let col = c0; col < c1; col++) {
-      const [cls, body, title] = cellContent(sheet, cells?.get(col));
+      const [cls, body, title] = cellContent(
+        sheet,
+        cells?.get(col),
+        styleAt(sheet, row, col, cells?.get(col)),
+      );
       const x = lefts[col]!;
       out.push(
         <div

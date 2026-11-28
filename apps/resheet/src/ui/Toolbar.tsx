@@ -16,6 +16,7 @@ import {
   splitTags,
   toXLSX,
   XLSX_TYPE,
+  styleAt,
 } from "../core/index.ts";
 import {
   ArrowDown,
@@ -155,8 +156,7 @@ export function Toolbar({ ui, version }: ChromeProps) {
   const active = ui.selection.anchor;
   const col = active.col;
   const letter = indexToCol(col);
-  const cell = wb.getCell(sheet.name, active.row, col);
-  const style: CellStyle = cell?.style ?? {};
+  const style: CellStyle = styleAt(sheet, active.row, col) ?? {};
   const sorted = sheet.sort?.col === col ? sheet.sort.dir : undefined;
   const filtered = sheet.filters.some((f) => f.col === col);
 
@@ -329,7 +329,7 @@ export function Toolbar({ ui, version }: ChromeProps) {
         >
           <NumberFormatItems
             cur={style.numFmt}
-            value={cellValue(cell)}
+            value={cellValue(wb.getCell(sheet.name, active.row, col))}
             disabled={readOnly}
             apply={(o) => act(onSel({ op: "format", ...o }))()}
           />

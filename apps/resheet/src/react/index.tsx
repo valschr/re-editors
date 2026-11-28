@@ -31,7 +31,7 @@ const Inner = PreactSpreadsheet as unknown as ComponentType<
 
 /**
  * Spreadsheet for React. The ref gives the imperative `SpreadsheetHandle`
- * (apply, snapshot, read, undo, redo, flash, select, focus) of the mounted sheet.
+ * (apply, applyAsync, snapshot, read, undo, redo, flash, select, focus) of the mounted sheet.
  * Import "@valschr/resheet/styles.css" once in the app.
  */
 export const Spreadsheet: ForwardRefExoticComponent<

@@ -210,6 +210,48 @@ load). Filters use the op shape (`column` letter plus one criterion).
   parses comma-separated text into tags. A toolbar action converts selected text
   cells to tags.
 
+## Format ranges
+
+- `Sheet.formats` is an ordered list of `{ r1, c1, r2, c2, style }` (later wins);
+  whole columns/rows reach row `MAX_ROWS - 1` / column `MAX_COLS - 1` and stay
+  open-ended through inserts and deletes. `Cell.style` is a patch over them
+  (`false` / `numFmt: null` turn a range's setting off). `styleAt()` folds both.
+- `format` over whole rows/columns or more than `CELL_FORMAT_MAX` (4,096) cells
+  adds a range (`addFormat`: older ranges inside it lose the fields it sets; equal
+  bounds merge) and fixes only filled cells that have their own style (all filled
+  cells for relative number formats, which depend on each cell's kind). Smaller
+  formats write cell patches as before.
+- `clear` subtracts its block from ranges (up to four pieces each); row/column
+  insert and delete shift, grow and shrink them. The list and its entries are
+  replaced, never mutated, so undo is one `setProp`.
+- xlsx: whole-column ranges become `<col style>`; other ranges write styled empty
+  cells inside the used area only.
+
+## Limits
+
+`createWorkbook(_, { limits })` resolves to `FullLimits`. `executeSteps` checks
+rows/columns on growth and insert, tabs on `addTab`, format ranges per tab;
+`Tx.guard` (called on every tracked cell write) checks `maxTouchedCells` and
+`maxCells` against `cellCount + tx.cellDelta`. `cellDelta` comes from `writeCell`
+and from row/column deletes (`countCells`, with its own inverse).
+
+## applyAsync
+
+- Ops run through `executeSteps` (a generator yielding every 2,048 cells) against a
+  draft: shallow copies of the sheets, with copy-on-write maps (`Tx.cow`:
+  `putCell` copies the outer row map and a row's map on first write). The engine
+  runs `updateSteps`/`rebuildSteps` against the draft; it copies a live-shared
+  cell before writing its value. Failure or abort drops the draft (the engine is
+  rebuilt if its index already moved).
+- Commit is O(tabs): live sheet objects take the draft's fields, so references
+  stay valid. The undo step keeps the previous fields and tab list (the old maps
+  were never mutated) and restores them, then recalculates the touched cells;
+  that is only valid in order, so `independent()` never skips over it.
+- A counter of pending batches makes sync `apply` return `busy` and undo/redo
+  return false; batches queue on a promise chain.
+- The undo log stores runs of cell writes as one record with parallel arrays
+  (`CellWrites`), not a closure per cell.
+
 ## Snapshot diff
 
 `diffSnapshots(a, b)` (core) matches tabs by id (by name when ids are missing),

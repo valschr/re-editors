@@ -1,17 +1,27 @@
 // JSON snapshot of a workbook (see DESIGN.md "Snapshot"): maps become plain
 // objects keyed by A1 address / column letter, filters use the op shape.
 
-import { colToIndex, indexToCol, MAX_COLS, MAX_ROWS, parseCellAddress } from "./address.ts";
+import {
+  colToIndex,
+  formatRange,
+  indexToCol,
+  MAX_COLS,
+  MAX_ROWS,
+  parseCellAddress,
+  parseRange,
+} from "./address.ts";
+import { END_COL, END_ROW, formatBounds } from "./formats.ts";
 import { splitTags } from "./input.ts";
 import {
   type Cell,
-  type CellStyle,
   copyStyle,
+  type FormatRange,
   type Computed,
   createSheet,
   isFormula,
   type Sheet,
   type StoredInput,
+  type StylePatch,
   TAG_COLORS,
   type WorkbookState,
 } from "./model.ts";
@@ -31,7 +41,17 @@ export const SNAPSHOT_VERSION = 1;
 /** A cell: its plain input, or an object when it has a style or a formula. */
 export type SnapshotCell =
   | StoredInput
-  | { input: StoredInput; style?: CellStyle; value?: Computed };
+  | { input: StoredInput; style?: StylePatch; value?: Computed };
+
+/**
+ * A format range: `range` is "A1:C10", whole columns "A:C" or whole rows "1:3".
+ * Its style can turn flags off (false) and reset the number format (null)
+ * where an earlier range set them.
+ */
+export interface FormatSnapshot {
+  range: string;
+  style: StylePatch;
+}
 
 export interface SheetSnapshot {
   id?: string;
@@ -49,6 +69,8 @@ export interface SheetSnapshot {
   frozenRows?: number;
   /** Frozen columns at the left; written only when > 0. */
   frozenCols?: number;
+  /** Format ranges, oldest first (later ones win; a cell's own style wins over all). */
+  formats?: FormatSnapshot[];
 }
 
 export interface WorkbookSnapshot {
@@ -110,6 +132,21 @@ function sheetToSnapshot(sheet: Sheet): SheetSnapshot {
     tagColors: { ...sheet.tagColors },
     ...(sheet.frozenRows > 0 && { frozenRows: sheet.frozenRows }),
     ...(sheet.frozenCols > 0 && { frozenCols: sheet.frozenCols }),
+    ...(sheet.formats.length > 0 && { formats: sheet.formats.map(formatToSnapshot) }),
+  };
+}
+
+function formatToSnapshot(f: FormatRange): FormatSnapshot {
+  const wholeCols = f.r1 === 0 && f.r2 === END_ROW;
+  const wholeRows = !wholeCols && f.c1 === 0 && f.c2 === END_COL;
+  return {
+    range: formatRange({
+      start: { row: f.r1, col: f.c1 },
+      end: { row: f.r2, col: f.c2 },
+      ...(wholeCols && { wholeCols }),
+      ...(wholeRows && { wholeRows }),
+    }),
+    style: copyStyle(f.style),
   };
 }
 
@@ -205,25 +242,7 @@ function readSheet(
           fail(at, `has unknown field "${k}"; fields: input, style, value`);
       cell = { input: input(v.input, at) };
       if (v.style !== undefined) {
-        if (
-          !isObj(v.style) ||
-          !Object.entries(v.style).every(
-            ([k, f]) =>
-              k === "numFmt" ||
-              (["bold", "italic", "strike"].includes(k) && typeof f === "boolean"),
-          )
-        )
-          fail(
-            `${at}.style`,
-            "must be an object with optional boolean bold, italic, strike and numFmt",
-          );
-        const { numFmt, ...flags } = v.style as CellStyle;
-        const style: CellStyle = Object.fromEntries(Object.entries(flags).filter(([, f]) => f));
-        if (numFmt !== undefined) {
-          const problem = numFmtProblem(numFmt);
-          if (problem) fail(`${at}.style.numFmt`, problem);
-          style.numFmt = { ...numFmt };
-        }
+        const style = readStyle(v.style, `${at}.style`, fail);
         if (Object.keys(style).length) cell.style = style;
       }
     } else cell = { input: input(v, at) };
@@ -267,6 +286,24 @@ function readSheet(
     sheet.tagColors[tag] = color as string;
   }
 
+  const formats = raw.formats ?? [];
+  if (!Array.isArray(formats))
+    fail(`${p}.formats`, 'must be an array like [{"range": "A:A", "style": {"bold": true}}]');
+  (formats as unknown[]).forEach((f, i) => {
+    const at = `${p}.formats[${i}]`;
+    if (
+      !isObj(f) ||
+      typeof f.range !== "string" ||
+      Object.keys(f).some((k) => k !== "range" && k !== "style")
+    )
+      fail(at, 'must be like {"range": "A1:C10", "style": {"bold": true}}');
+    const r = parseRange((f as { range: string }).range);
+    if (!r || r.sheet !== undefined)
+      fail(`${at}.range`, 'must be a range like "A1:C10", "A:C" or "1:3" (no tab name)');
+    const style = readStyle((f as { style?: unknown }).style ?? {}, `${at}.style`, fail);
+    if (Object.keys(style).length) sheet.formats.push({ ...formatBounds(r!), style });
+  });
+
   const frozen = (key: "frozenRows" | "frozenCols", max: number, size: number) => {
     const v = raw[key];
     if (v === undefined) return;
@@ -277,6 +314,27 @@ function readSheet(
   frozen("frozenRows", MAX_FROZEN_ROWS, sheet.rowCount);
   frozen("frozenCols", MAX_FROZEN_COLS, sheet.colCount);
   return sheet;
+}
+
+/** A style patch: boolean flags (false turns off a range's flag) and numFmt (null resets it). */
+function readStyle(v: unknown, at: string, fail: (path: string, msg: string) => never): StylePatch {
+  if (
+    !isObj(v) ||
+    !Object.entries(v).every(
+      ([k, f]) =>
+        k === "numFmt" || (["bold", "italic", "strike"].includes(k) && typeof f === "boolean"),
+    )
+  )
+    fail(at, "must be an object with optional boolean bold, italic, strike and numFmt");
+  const { numFmt, ...flags } = v as StylePatch;
+  const style: StylePatch = { ...flags };
+  if (numFmt === null) style.numFmt = null;
+  else if (numFmt !== undefined) {
+    const problem = numFmtProblem(numFmt);
+    if (problem) fail(`${at}.numFmt`, problem);
+    style.numFmt = { ...numFmt };
+  }
+  return style;
 }
 
 function input(v: unknown, at: string): StoredInput {

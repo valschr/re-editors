@@ -2,13 +2,14 @@
 // cells whose input, style or computed value changed, and sheet settings.
 
 import { colToIndex, formatQualified } from "./address.ts";
-import type { CellStyle, Computed, StoredInput } from "./model.ts";
+import type { Computed, StoredInput, StylePatch } from "./model.ts";
 import type { SheetSnapshot, SnapshotCell, WorkbookSnapshot } from "./snapshot.ts";
 
 /** A cell as `diffSnapshots` reports it; null when the cell is empty. */
 export interface DiffCell {
   input: StoredInput;
-  style?: CellStyle;
+  /** The cell's own style (format ranges are compared as the "formats" setting). */
+  style?: StylePatch;
   /** Computed value of a formula cell, when the snapshot holds it. */
   value?: Computed;
 }
@@ -36,6 +37,7 @@ export type SheetSetting =
   | "sort"
   | "tagColors"
   | "frozen"
+  | "formats"
   | "position";
 
 export interface SnapshotDiff {
@@ -125,6 +127,7 @@ function diffSheet(a: SheetSnapshot, b: SheetSnapshot, out: SnapshotDiff): void 
   if (diff(a.tagColors ?? {}, b.tagColors ?? {})) changed.push("tagColors");
   if (diff([a.frozenRows ?? 0, a.frozenCols ?? 0], [b.frozenRows ?? 0, b.frozenCols ?? 0]))
     changed.push("frozen");
+  if (diff(a.formats ?? [], b.formats ?? [])) changed.push("formats");
   if (changed.length) out.settings.push({ tab: b.name, changed });
 }
 

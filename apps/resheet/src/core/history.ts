@@ -6,11 +6,35 @@
 import type { CellKey } from "../formula/types.ts";
 import { type Cell, type Sheet, getCell, putCell } from "./model.ts";
 
+/** Reverses one recorded change, recording its own inverse in `tx`. */
 export type Inverse = (tx: Tx) => void;
+
+/**
+ * Consecutive cell writes to one sheet share one record (parallel arrays of
+ * positions and previous cells) instead of a closure per cell.
+ */
+interface CellWrites {
+  sheet: Sheet;
+  track: boolean;
+  rows: number[];
+  cols: number[];
+  olds: (Cell | undefined)[];
+}
+
+export type LogEntry = Inverse | CellWrites;
+
+/**
+ * Copy-on-write ownership for a draft: maps and cells created during the
+ * transaction. Anything else is shared with the live state and is copied
+ * before it is changed (see putCell).
+ */
+export interface Cow {
+  owned: WeakSet<object>;
+}
 
 /** One transaction: the undo log plus what changed, for the engine and listeners. */
 export interface Tx {
-  log: Inverse[];
+  log: LogEntry[];
   /** Cells whose input changed (the formula engine must re-read them). */
   inputs: CellKey[];
   /** Every cell that changed, including style-only changes. */
@@ -19,11 +43,20 @@ export interface Tx {
   rebuild: boolean;
   /** Something besides cells changed (filters, widths, tab order…): redraw everything. */
   layout: boolean;
+  /** Stored cells added minus cells removed. */
+  cellDelta: number;
+  /** Called after every tracked cell write; throws to stop the batch (limits). */
+  guard?: (tx: Tx) => void;
+  /** Set while executing against a draft: writes copy shared maps first. */
+  cow?: Cow;
 }
 
 export function createTx(): Tx {
-  return { log: [], inputs: [], touched: [], rebuild: false, layout: false };
+  return { log: [], inputs: [], touched: [], rebuild: false, layout: false, cellDelta: 0 };
 }
+
+/** Input as the formula engine sees it ("" is a style-only cell: no input). */
+const inputOf = (c: Cell | undefined) => (c && c.input !== "" ? c.input : undefined);
 
 /**
  * Writes (or deletes, when `cell` is undefined) a cell and records the inverse.
@@ -40,13 +73,21 @@ export function writeCell(
 ): void {
   const old = getCell(sheet, row, col);
   if (old === cell) return;
-  putCell(sheet, row, col, cell);
+  putCell(sheet, row, col, cell, tx.cow);
+  if (cell && tx.cow) tx.cow.owned.add(cell);
+  tx.cellDelta += (cell ? 1 : 0) - (old ? 1 : 0);
+  const last = tx.log[tx.log.length - 1];
+  if (last && typeof last !== "function" && last.sheet === sheet && last.track === track) {
+    last.rows.push(row);
+    last.cols.push(col);
+    last.olds.push(old);
+  } else tx.log.push({ sheet, track, rows: [row], cols: [col], olds: [old] });
   if (track) {
     const key = { sheetId: sheet.id, row, col };
     tx.touched.push(key);
-    if (old?.input !== cell?.input) tx.inputs.push(key);
+    if (inputOf(old) !== inputOf(cell)) tx.inputs.push(key);
+    tx.guard?.(tx);
   }
-  tx.log.push((t) => writeCell(t, sheet, row, col, old, track));
 }
 
 /**
@@ -97,9 +138,15 @@ export function shiftTracked(
 }
 
 /** Runs a log backwards; returns what the reversal changed. */
-export function revert(log: readonly Inverse[]): Tx {
+export function revert(log: readonly LogEntry[]): Tx {
   const tx = createTx();
-  for (let i = log.length - 1; i >= 0; i--) log[i]!(tx);
+  for (let i = log.length - 1; i >= 0; i--) {
+    const e = log[i]!;
+    if (typeof e === "function") e(tx);
+    else
+      for (let j = e.rows.length - 1; j >= 0; j--)
+        writeCell(tx, e.sheet, e.rows[j]!, e.cols[j]!, e.olds[j], e.track);
+  }
   return tx;
 }
 

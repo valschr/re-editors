@@ -12,7 +12,7 @@ import {
 import { type Delimiter, parseDelimited, serializeDelimited, sheetToRows } from "./csv.ts";
 import { computeVisibleRows } from "./filter.ts";
 import { createFluent, type SheetRef } from "./fluent.ts";
-import { History, type Inverse, revert, type Tx, createTx } from "./history.ts";
+import { History, type LogEntry, revert, type Tx, createTx } from "./history.ts";
 import { parseTypedInput } from "./input.ts";
 import {
   type Cell,
@@ -28,9 +28,23 @@ import {
   isError,
   isFormula,
   type Sheet,
+  shownStyle,
+  styleAt,
   type WorkbookState,
 } from "./model.ts";
-import { type ApplyError, executeOp, type Op, OpFailure, validateOps } from "./ops.ts";
+import {
+  type ApplyError,
+  cloneOpsSteps,
+  executeOp,
+  executeSteps,
+  type FullLimits,
+  fullLimits,
+  limitFailure,
+  type Limits,
+  type Op,
+  OpFailure,
+  validateOps,
+} from "./ops.ts";
 import { unknownTabMessage } from "./suggest.ts";
 import { fromSnapshot, toSnapshot, type WorkbookSnapshot } from "./snapshot.ts";
 
@@ -68,6 +82,16 @@ export interface ApplyOptions {
    * "user"). Reported on change events; `undo({ origin })` undoes only these.
    */
   origin?: string;
+}
+
+export interface AsyncApplyOptions extends ApplyOptions {
+  /** Work per slice before yielding to the event loop, in ms (default 5). */
+  sliceMs?: number;
+  /**
+   * Stops the batch (result code "aborted", nothing changes). Checked between
+   * slices while ops execute; once recalculation starts the batch finishes.
+   */
+  signal?: AbortSignal;
 }
 
 /** Limits undo/redo to the steps of one origin (`undefined` matches apply calls without one). */
@@ -109,11 +133,28 @@ export interface CsvOptions {
 export interface WorkbookOptions extends EngineOptions {
   /** Undo steps kept (default 100). */
   historyLimit?: number;
+  /**
+   * Hard limits on what batches may build (rows, columns, cells, tabs, cells
+   * per batch, format ranges). A batch that would pass one fails with code
+   * "limit_exceeded" and changes nothing; a snapshot over a limit throws.
+   */
+  limits?: Limits;
 }
 
 export interface Workbook {
-  /** Validates then applies a batch atomically; one undo step. */
+  /**
+   * Validates then applies a batch atomically; one undo step. Fails with code
+   * "busy" while an applyAsync batch is pending.
+   */
   apply(ops: readonly Op[] | Op, opts?: ApplyOptions): ApplyResult;
+  /**
+   * apply() for large batches: works on a draft and yields to the event loop
+   * every `sliceMs`, then commits at once, so the workbook (and its readers)
+   * only ever see the state before or after the batch. Calls queue up; sync
+   * apply, undo and redo fail while one is pending. Its undo step can only be
+   * undone in order (not skipped by `undo({ origin })` from below).
+   */
+  applyAsync(ops: readonly Op[] | Op, opts?: AsyncApplyOptions): Promise<ApplyResult>;
   snapshot(): WorkbookSnapshot;
   /** Reads a range ("A1:C10", "Budget!A:C"); omitted = the used range of the tab. */
   read(range?: string, opts?: ReadOptions): ReadResult;
@@ -139,6 +180,10 @@ export interface Workbook {
   readonly activeSheet: Sheet;
   /** Increments on every change. */
   readonly version: number;
+  /** Stored cells (content or own style) across all tabs. */
+  readonly cellCount: number;
+  /** The limits in force (every field set). */
+  readonly limits: Readonly<FullLimits>;
   getSheet(nameOrId: string): Sheet | undefined;
   /** 0-based row and col. */
   getCell(tab: string, row: number, col: number): Cell | undefined;
@@ -150,38 +195,103 @@ export interface Workbook {
   addSheet(name: string, index?: number): SheetRef;
 }
 
+/** How an applyAsync step is undone: the sheet fields and tab list from before it. */
+interface Restore {
+  sheets: Sheet[];
+  fields: Map<Sheet, Sheet>;
+  /** Active tab before, when the batch changed it. */
+  activeId?: string;
+}
+
 interface Entry {
   ops: Op[];
-  log: Inverse[];
+  /** Inverse log (apply), or how to restore (applyAsync). */
+  log: LogEntry[];
+  restore?: Restore;
   /** Active sheet before the batch (redo runs against it). */
   activeId: string;
   /** Sheet ids created by the batch (redo reuses them). */
   ids: string[];
   origin: string | undefined;
-  /** Cells the step wrote, as "sheetId:row:col". */
-  keys: Set<string>;
+  /** Cells the step wrote, and those whose input changed. */
+  touched: CellKey[];
+  inputs: CellKey[];
+  /** Built on demand by independent(). */
+  keySet?: Set<string>;
   /** Rows, columns or tabs changed (cell positions moved). */
   rebuild: boolean;
   /** Layout changed (widths, filters, sort, frozen panes, sheet size). */
   layout: boolean;
+  /** Stored cells the step added (negative: removed). */
+  cellDelta: number;
 }
 
 const stepInfo = (tx: Tx) => ({
-  keys: new Set(tx.touched.map((k) => `${k.sheetId}:${k.row}:${k.col}`)),
+  touched: tx.touched,
+  inputs: tx.inputs,
   rebuild: tx.rebuild,
   layout: tx.layout,
+  cellDelta: tx.cellDelta,
 });
+
+const keysOf = (e: Entry) =>
+  (e.keySet ??= new Set(e.touched.map((k) => `${k.sheetId}:${k.row}:${k.col}`)));
 
 /** Whether step `e` can be undone while the steps `later` stay applied. */
 function independent(e: Entry, later: Entry[]): boolean {
   if (!later.length) return true;
-  if (e.rebuild) return false;
+  if (e.rebuild || e.restore) return false;
   for (const l of later) {
-    if (l.rebuild || (l.layout && e.layout)) return false;
-    const [small, big] = l.keys.size < e.keys.size ? [l.keys, e.keys] : [e.keys, l.keys];
-    for (const k of small) if (big.has(k)) return false;
+    if (l.rebuild || l.restore || (l.layout && e.layout)) return false;
+    const [a, b] = l.touched.length < e.touched.length ? [l, e] : [e, l];
+    const big = keysOf(b);
+    for (const k of a.touched) if (big.has(`${k.sheetId}:${k.row}:${k.col}`)) return false;
   }
   return true;
+}
+
+/** Sets an object's own fields to exactly those of `fields`. */
+function setFields(obj: object, fields: object): void {
+  for (const k of Object.keys(obj)) if (!Object.hasOwn(fields, k)) Reflect.deleteProperty(obj, k);
+  Object.assign(obj, fields);
+}
+
+/** Runs a generator to completion and returns its result. */
+function drain<T>(it: Generator<void, T, void>): T {
+  for (;;) {
+    const r = it.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** Lets the event loop run (other requests, rendering, input) before continuing. */
+function yieldToLoop(): Promise<void> {
+  const g = globalThis as {
+    scheduler?: { yield?: () => Promise<void> };
+    setImmediate?: (fn: () => void) => unknown;
+  };
+  if (g.scheduler?.yield) return g.scheduler.yield();
+  if (g.setImmediate) return new Promise((r) => void g.setImmediate!(r));
+  return new Promise((r) => setTimeout(r, 0));
+}
+
+class Aborted extends Error {}
+
+/** Problems with a loaded state against the limits (empty when it fits). */
+function overLimits(state: WorkbookState, lim: FullLimits, cells: number): string[] {
+  const out: string[] = [];
+  if (state.sheets.length > lim.maxTabs)
+    out.push(`${state.sheets.length} tabs (limit ${lim.maxTabs})`);
+  if (cells > lim.maxCells) out.push(`${cells} cells (limit ${lim.maxCells})`);
+  for (const s of state.sheets) {
+    if (s.rowCount > lim.maxRows)
+      out.push(`"${s.name}" has ${s.rowCount} rows (limit ${lim.maxRows})`);
+    if (s.colCount > lim.maxCols)
+      out.push(`"${s.name}" has ${s.colCount} columns (limit ${lim.maxCols})`);
+    if (s.formats.length > lim.maxFormatRanges)
+      out.push(`"${s.name}" has ${s.formats.length} format ranges (limit ${lim.maxFormatRanges})`);
+  }
+  return out;
 }
 
 const CHANGED_CAP = 1000;
@@ -194,8 +304,16 @@ export function createWorkbook(
   const state: WorkbookState = snapshot
     ? fromSnapshot(snapshot)
     : { sheets: [createSheet("s1", "Sheet1")], activeSheetId: "s1" };
+  const limits = fullLimits(options.limits);
+  let cellCount = 0;
+  for (const s of state.sheets) for (const row of s.rows.values()) cellCount += row.size;
+  const over = overLimits(state, limits, cellCount);
+  if (over.length) throw new Error(`resheet: the snapshot is over the limits: ${over.join("; ")}`);
   const engine = createEngine(state, options.now ? { now: options.now } : {});
   engine.rebuild(); // never throws on formula content (bad formulas become error values)
+  /** applyAsync calls pending or running; sync changes fail while > 0. */
+  let pending = 0;
+  let queue: Promise<unknown> = Promise.resolve();
   const history = new History<Entry>(options.historyLimit);
   const listeners = new Set<Listener>();
   const visible = new Map<string, number[] | null>();
@@ -213,21 +331,54 @@ export function createWorkbook(
     return s;
   };
 
-  /** Executes ops against the live state; rolls back and reports on failure. */
-  function run(ops: Op[], reuseIds: string[] = []): { tx: Tx; ids: string[] } | ApplyError {
-    const tx = createTx();
-    const ids: string[] = [];
-    const pending = [...reuseIds];
-    const ctx = {
-      state,
+  /** Stops a batch that would pass maxTouchedCells or maxCells (checked on every cell write). */
+  const guard = (tx: Tx) => {
+    if (tx.touched.length > limits.maxTouchedCells)
+      throw limitFailure(
+        `the batch writes more than ${limits.maxTouchedCells} cells (maxTouchedCells); split it`,
+      );
+    if (cellCount + tx.cellDelta > limits.maxCells)
+      throw limitFailure(
+        `the workbook would hold more than ${limits.maxCells} cells (maxCells); it has ${cellCount}`,
+      );
+  };
+
+  /** Execution context against `target` (the live state or a draft). */
+  function context(target: WorkbookState, tx: Tx, reuseIds: string[], ids: string[]) {
+    const queued = [...reuseIds];
+    return {
+      state: target,
       tx,
+      limits,
       newId: () => {
-        let id = pending.shift();
-        while (id === undefined || state.sheets.some((s) => s.id === id)) id = `s${++idCounter}`;
+        let id = queued.shift();
+        const taken = (x: string) =>
+          target.sheets.some((s) => s.id === x) || state.sheets.some((s) => s.id === x);
+        while (id === undefined || taken(id)) id = `s${++idCounter}`;
         ids.push(id);
         return id;
       },
     };
+  }
+
+  const busy = (): ApplyResult => ({
+    ok: false,
+    errors: [
+      {
+        index: -1,
+        op: null,
+        code: "busy",
+        message: "an applyAsync batch is in progress; await it, or use applyAsync to queue",
+      },
+    ],
+  });
+
+  /** Executes ops against the live state; rolls back and reports on failure. */
+  function run(ops: Op[], reuseIds: string[] = []): { tx: Tx; ids: string[] } | ApplyError {
+    const tx = createTx();
+    tx.guard = guard;
+    const ids: string[] = [];
+    const ctx = context(state, tx, reuseIds, ids);
     for (let i = 0; i < ops.length; i++) {
       try {
         executeOp(ctx, ops[i]!);
@@ -264,8 +415,20 @@ export function createWorkbook(
       }
       throw e;
     }
+    return publish(tx, recomputed, source, ops, origin);
+  }
+
+  /** Bookkeeping and listeners after a change is in the live state. */
+  function publish(
+    tx: Tx,
+    recomputed: CellKey[],
+    source: ChangeEvent["source"],
+    ops: Op[] | undefined,
+    origin: string | undefined,
+  ): CellKey[] {
     const changed = recomputed.length ? tx.touched.concat(recomputed) : tx.touched;
     version++;
+    cellCount += tx.cellDelta;
     visible.clear();
     notify({
       changed,
@@ -289,13 +452,17 @@ export function createWorkbook(
     }
   }
 
-  function result(keys: CellKey[]): ApplyResult {
+  const result = (keys: CellKey[]) => drain(resultSteps(keys));
+
+  function* resultSteps(keys: CellKey[]): Generator<void, ApplyResult, void> {
     const byId = new Map(state.sheets.map((s) => [s.id, s]));
     const seen = new Set<string>();
     const changed: string[] = [];
     const formulaErrors: FormulaError[] = [];
     let truncated = false;
+    let n = 0;
     for (const k of keys) {
+      if (++n % 4096 === 0) yield;
       const sheet = byId.get(k.sheetId);
       if (!sheet) continue;
       const cell = getCell(sheet, k.row, k.col);
@@ -318,6 +485,7 @@ export function createWorkbook(
   }
 
   function apply(input: readonly Op[] | Op, opts: ApplyOptions = {}): ApplyResult {
+    if (pending) return busy();
     const origin = typeof opts.origin === "string" ? opts.origin : undefined;
     const raw: unknown = input;
     const ops = (Array.isArray(raw) ? raw : [raw]) as unknown[];
@@ -340,6 +508,129 @@ export function createWorkbook(
       (e) => e.origin !== origin,
     );
     return result(keys);
+  }
+
+  function applyAsync(
+    input: readonly Op[] | Op,
+    opts: AsyncApplyOptions = {},
+  ): Promise<ApplyResult> {
+    pending++;
+    const run = queue.then(() => applyDraft(input, opts));
+    queue = run.catch(() => {});
+    return run.finally(() => void pending--);
+  }
+
+  /** applyAsync's batch: executes on a draft in slices, then swaps it in. */
+  async function applyDraft(
+    input: readonly Op[] | Op,
+    opts: AsyncApplyOptions,
+  ): Promise<ApplyResult> {
+    const origin = typeof opts.origin === "string" ? opts.origin : undefined;
+    const raw: unknown = input;
+    const ops = (Array.isArray(raw) ? raw : [raw]) as unknown[];
+    const errors = validateOps(ops);
+    if (errors.length) return { ok: false, errors };
+    if (!ops.length) return { ok: true, changed: [], formulaErrors: [] };
+    const sliceMs = Math.max(1, opts.sliceMs ?? 5);
+    const signal = opts.signal;
+    const aborted = (): ApplyResult => ({
+      ok: false,
+      errors: [
+        {
+          index: -1,
+          op: null,
+          code: "aborted",
+          message: "the batch was aborted; nothing was applied",
+        },
+      ],
+    });
+    let end = performance.now() + sliceMs;
+    /** Pauses when the slice is used up; throws Aborted when `check` and the signal fired. */
+    const tick = (check: boolean): Promise<void> | undefined => {
+      if (performance.now() < end) return undefined;
+      return yieldToLoop().then(() => {
+        if (check && signal?.aborted) throw new Aborted();
+        end = performance.now() + sliceMs;
+      });
+    };
+    const drive = async <T>(it: Generator<void, T, void>, check: boolean): Promise<T> => {
+      for (;;) {
+        const r = it.next();
+        if (r.done) return r.value;
+        const p = tick(check);
+        if (p) await p;
+      }
+    };
+    if (signal?.aborted) return aborted();
+    let copy: Op[];
+    try {
+      copy = await drive(cloneOpsSteps(ops as Op[]), true);
+    } catch (e) {
+      if (e instanceof Aborted) return aborted();
+      throw e;
+    }
+    const activeId = state.activeSheetId;
+    // The draft: shallow copies of the sheets whose maps are copied on first write.
+    const cow = { owned: new WeakSet<object>() };
+    const draft: WorkbookState = {
+      sheets: state.sheets.map((s) => ({ ...s })),
+      activeSheetId: state.activeSheetId,
+    };
+    const tx = createTx();
+    tx.cow = cow;
+    tx.guard = guard;
+    const ids: string[] = [];
+    const ctx = context(draft, tx, [], ids);
+    for (let i = 0; i < copy.length; i++) {
+      try {
+        await drive(executeSteps(ctx, copy[i]!), true);
+      } catch (e) {
+        if (e instanceof Aborted) return aborted();
+        const op = copy[i];
+        return {
+          ok: false,
+          errors: [
+            e instanceof OpFailure
+              ? { index: i, op, code: e.code, message: `ops[${i}]: ${e.message}` }
+              : internal(i, op, e),
+          ],
+        };
+      }
+    }
+    let recomputed: CellKey[];
+    try {
+      const d = { state: draft, cow };
+      recomputed = await drive(
+        tx.rebuild ? engine.rebuildSteps(d) : engine.updateSteps(tx.inputs, d),
+        false,
+      );
+    } catch (e) {
+      engine.rebuild(); // the engine's index described the dropped draft
+      return { ok: false, errors: [internal(-1, copy, e)] };
+    }
+    // Swap the draft in: live sheet objects take the draft's fields (references stay valid).
+    const restore: Restore = {
+      sheets: state.sheets,
+      fields: new Map(state.sheets.map((s) => [s, { ...s }])),
+    };
+    const live = new Map(state.sheets.map((s) => [s.id, s]));
+    state.sheets = draft.sheets.map((d) => {
+      const l = live.get(d.id);
+      if (!l) return d;
+      setFields(l, d);
+      return l;
+    });
+    if (draft.activeSheetId !== activeId) {
+      restore.activeId = state.activeSheetId;
+      state.activeSheetId = draft.activeSheetId;
+    } else if (!state.sheets.some((s) => s.id === state.activeSheetId))
+      state.activeSheetId = state.sheets[0]!.id;
+    const keys = publish(tx, recomputed, "apply", copy, origin);
+    history.record(
+      { ops: copy, log: [], restore, activeId, ids, origin, ...stepInfo(tx) },
+      (e) => e.origin !== origin,
+    );
+    return drive(resultSteps(keys), false);
   }
 
   function read(range?: string, opts: ReadOptions = {}): ReadResult {
@@ -380,7 +671,8 @@ export function createWorkbook(
         const v = cellValue(cell);
         vr.push(v);
         ir.push(cell && cell.input !== "" ? cell.input : null);
-        if (cell?.style) styles[formatCellAddress({ row, col })] = copyStyle(cell.style);
+        const st = sheet.formats.length ? styleAt(sheet, row, col, cell) : shownStyle(cell?.style);
+        if (st) styles[formatCellAddress({ row, col })] = copyStyle(st);
         if (cell && isError(v) && isFormula(cell.input))
           errors.push(formulaError(formatCellAddress({ row, col }), v));
       }
@@ -418,11 +710,31 @@ export function createWorkbook(
     return i >= 0 && independent(st[i]!, st.slice(i + 1)) ? i : -1;
   };
 
+  /** Puts back the sheets as they were before an applyAsync step; returns what changed. */
+  function unswap(entry: Entry, r: Restore): Tx {
+    state.sheets = r.sheets;
+    for (const [s, f] of r.fields) setFields(s, f);
+    if (r.activeId !== undefined && state.sheets.some((s) => s.id === r.activeId))
+      state.activeSheetId = r.activeId;
+    else if (!state.sheets.some((s) => s.id === state.activeSheetId))
+      state.activeSheetId = state.sheets[0]!.id;
+    // Recalculate what the step changed (a full rebuild after structural changes).
+    return {
+      ...createTx(),
+      touched: entry.touched,
+      inputs: entry.inputs,
+      rebuild: entry.rebuild,
+      layout: entry.layout,
+      cellDelta: -entry.cellDelta,
+    };
+  }
+
   function undo(opts?: HistoryOptions): boolean {
+    if (pending) return false;
     const i = undoIndex(opts);
     if (i < 0) return false;
     const [entry] = history.undoStack.splice(i, 1) as [Entry];
-    const tx = revert(entry.log);
+    const tx = entry.restore ? unswap(entry, entry.restore) : revert(entry.log);
     try {
       commit(tx, "undo", undefined, entry.origin);
     } catch {
@@ -434,6 +746,7 @@ export function createWorkbook(
   }
 
   function redo(opts?: HistoryOptions): boolean {
+    if (pending) return false;
     const i = lastOf(history.redoStack, opts);
     if (i < 0) return false;
     const [entry] = history.redoStack.splice(i, 1) as [Entry];
@@ -445,6 +758,8 @@ export function createWorkbook(
     } catch {
       return false;
     }
+    delete entry.restore;
+    delete entry.keySet;
     Object.assign(entry, { log: out.tx.log }, stepInfo(out.tx));
     history.undoStack.push(entry);
     return true;
@@ -452,12 +767,13 @@ export function createWorkbook(
 
   const wb: Workbook = {
     apply,
+    applyAsync,
     read,
     undo,
     redo,
     snapshot: () => toSnapshot(state),
-    canUndo: (opts) => undoIndex(opts) >= 0,
-    canRedo: (opts) => lastOf(history.redoStack, opts) >= 0,
+    canUndo: (opts) => !pending && undoIndex(opts) >= 0,
+    canRedo: (opts) => !pending && lastOf(history.redoStack, opts) >= 0,
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
@@ -495,6 +811,10 @@ export function createWorkbook(
     get version() {
       return version;
     },
+    get cellCount() {
+      return cellCount;
+    },
+    limits,
     getSheet: (nameOrId) => findSheet(state, nameOrId),
     getCell: (tab, row, col) => {
       const s = findSheet(state, tab);

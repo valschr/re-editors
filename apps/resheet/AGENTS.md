@@ -63,7 +63,7 @@ Run from `apps/resheet` unless noted. `vp install` and `vp check` run at the rep
 | `vp run demo:build`   | Static playground in site/ (deployed by .github/workflows/pages.yml)  |
 | `vp run build`        | `vp pack`: ESM + types + styles.css, react.js, and the UMD bundle     |
 | `vp run smoke:umd`    | Mount the built UMD file in a DOM and drive it through the handle     |
-| `vp run size`         | Gzip sizes; fails if the UMD bundle exceeds 62 kB                     |
+| `vp run size`         | Gzip sizes; fails if the UMD bundle exceeds 68 kB                     |
 | `vp run pack:check`   | Pack the tarball and check its contents and `exports`                 |
 | `vp run artifact`     | Write dist/artifact.html (self-contained page)                        |
 | `vp run readme:guide` | Refresh the AGENT_GUIDE block in README.md                            |

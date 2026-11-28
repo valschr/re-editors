@@ -4,6 +4,7 @@
 // files are stored uncompressed.
 
 import { formatCellAddress } from "./address.ts";
+import { END_ROW } from "./formats.ts";
 import {
   type Cell,
   cellValue,
@@ -14,6 +15,10 @@ import {
   type NumFmt,
   type Sheet,
   type WorkbookState,
+  type CellStyle,
+  shownStyle,
+  styleAt,
+  type StylePatch,
 } from "./model.ts";
 import { tokenize } from "../formula/index.ts";
 
@@ -100,8 +105,7 @@ class StyleTable {
   /** "font|numFmtId" -> xf index. */
   xfs = new Map<string, number>([["0|0", 0]]);
 
-  index(c: Cell): number {
-    const s = c.style;
+  index(s: CellStyle | undefined): number {
     if (!s) return 0;
     const font = (s.bold ? 1 : 0) | (s.italic ? 2 : 0) | (s.strike ? 4 : 0);
     let fmtId = 0;
@@ -117,9 +121,9 @@ class StyleTable {
   }
 }
 
-function cellXml(ref: string, cell: Cell, styles: StyleTable): string {
-  const s = styles.index(cell);
+function cellXml(ref: string, cell: Cell | undefined, s: number): string {
   const sa = s ? ` s="${s}"` : "";
+  if (!cell) return `<c r="${ref}"${sa}/>`;
   const v = cellValue(cell);
   const f = isFormula(cell.input) ? excelFormula(cell.input as string) : null;
   const fx = f === null ? "" : `<f>${esc(f)}</f>`;
@@ -139,12 +143,56 @@ function cellXml(ref: string, cell: Cell, styles: StyleTable): string {
 /** Column width in Excel characters for a width in pixels. */
 const chars = (px: number) => Math.max(0, Math.round(((px - 5) / 7) * 100) / 100);
 
+/**
+ * `<col>` entries: widths, and the styles of whole-column format ranges (runs
+ * of columns with the same width and style share one entry).
+ */
+function colsXml(sheet: Sheet, styles: StyleTable): string {
+  const whole = sheet.formats.filter((f) => f.r1 === 0 && f.r2 === END_ROW);
+  const last = Math.max(
+    -1,
+    ...Object.keys(sheet.colWidths).map(Number),
+    ...whole.map((f) => Math.min(f.c2, sheet.colCount - 1)),
+  );
+  const out: string[] = [];
+  let run: { c1: number; c2: number; w: number | undefined; s: number } | undefined;
+  const flush = () => {
+    if (!run || (run.w === undefined && !run.s)) return;
+    const w = run.w === undefined ? "" : ` width="${chars(run.w)}" customWidth="1"`;
+    const st = run.s ? ` style="${run.s}"` : "";
+    out.push(`<col min="${run.c1 + 1}" max="${run.c2 + 1}"${w}${st}/>`);
+  };
+  for (let c = 0; c <= last; c++) {
+    const p: StylePatch = {};
+    for (const f of whole) if (c >= f.c1 && c <= f.c2) Object.assign(p, f.style);
+    const s = styles.index(shownStyle(p));
+    const w = sheet.colWidths[c];
+    if (run && run.w === w && run.s === s && run.c2 === c - 1) run.c2 = c;
+    else {
+      flush();
+      run = { c1: c, c2: c, w, s };
+    }
+  }
+  flush();
+  return out.join("");
+}
+
+/**
+ * Columns of `row` (inside the used columns) that a format range other than a
+ * whole-column one covers: those cells are written even when empty, since
+ * `<col>` styles cover whole columns only.
+ */
+function rangeCols(sheet: Sheet, row: number, usedCols: number): number[] {
+  const out = new Set<number>();
+  for (const f of sheet.formats) {
+    if (row < f.r1 || row > f.r2 || (f.r1 === 0 && f.r2 === END_ROW)) continue;
+    for (let c = f.c1; c <= Math.min(f.c2, usedCols - 1); c++) out.add(c);
+  }
+  return [...out];
+}
+
 function sheetXml(sheet: Sheet, active: boolean, styles: StyleTable): string {
-  const cols = Object.entries(sheet.colWidths)
-    .map(([c, w]) => [Number(c), w] as const)
-    .sort((a, b) => a[0] - b[0])
-    .map(([c, w]) => `<col min="${c + 1}" max="${c + 1}" width="${chars(w)}" customWidth="1"/>`)
-    .join("");
+  const cols = colsXml(sheet, styles);
   const { frozenRows: fr, frozenCols: fc } = sheet;
   const pane =
     fr || fc
@@ -153,11 +201,29 @@ function sheetXml(sheet: Sheet, active: boolean, styles: StyleTable): string {
         ` activePane="${fr && fc ? "bottomRight" : fr ? "bottomLeft" : "topRight"}" state="frozen"/>`
       : "";
   const rows: string[] = [];
-  for (const r of [...sheet.rows.keys()].sort((a, b) => a - b)) {
-    const row = sheet.rows.get(r)!;
-    const cells = [...row.keys()]
+  // Empty cells under format ranges are written within the used area only.
+  const ranged = sheet.formats.some((f) => !(f.r1 === 0 && f.r2 === END_ROW));
+  let usedRows = 0;
+  let usedCols = 0;
+  for (const [r, row] of sheet.rows) {
+    usedRows = Math.max(usedRows, r + 1);
+    for (const c of row.keys()) usedCols = Math.max(usedCols, c + 1);
+  }
+  const rowIds = ranged
+    ? Array.from({ length: usedRows }, (_, i) => i)
+    : [...sheet.rows.keys()].sort((a, b) => a - b);
+  for (const r of rowIds) {
+    const row = sheet.rows.get(r);
+    const at = new Set(row?.keys());
+    if (ranged) for (const c of rangeCols(sheet, r, usedCols)) at.add(c);
+    if (!at.size) continue;
+    const cells = [...at]
       .sort((a, b) => a - b)
-      .map((c) => cellXml(formatCellAddress({ row: r, col: c }), row.get(c)!, styles));
+      .map((c) => {
+        const cell = row?.get(c);
+        const s = styles.index(styleAt(sheet, r, c, cell));
+        return cell || s ? cellXml(formatCellAddress({ row: r, col: c }), cell, s) : "";
+      });
     rows.push(`<row r="${r + 1}">${cells.join("")}</row>`);
   }
   return (

@@ -291,8 +291,9 @@ it as `{ ops: [...] }` for a tool definition.
 ```ts
 import { createWorkbook, diffSnapshots, toXLSX } from "@valschr/resheet/core";
 
-const wb = createWorkbook(snapshot?);   // a WorkbookSnapshot object or JSON text
+const wb = createWorkbook(snapshot?, { limits? }); // a WorkbookSnapshot object or JSON text
 wb.apply(ops, { origin: "agent" });    // atomic batch -> ApplyResult (origin optional)
+await wb.applyAsync(ops, { sliceMs: 5, signal }); // same, in slices on a draft (see below)
 wb.snapshot();                          // WorkbookSnapshot (plain JSON)
 wb.read("Budget!A1:C10", { maxRows }); // inputs, computed values, styles
 wb.undo(); wb.redo();                   // or undo({ origin: "user" }): that origin's last step
@@ -306,6 +307,38 @@ The snapshot is the storage format: `{ version: 1, activeTab, sheets: [{ name,
 cells: { "A1": "Item", "B4": { "input": "=SUM(B2:B3)", "value": 1650 } }, ... }] }`.
 A styled cell carries `style: { bold?, italic?, strike?, numFmt?: { kind, decimals?, currency? } }`;
 a sheet with frozen panes carries `frozenRows` / `frozenCols`.
+
+Formats of whole rows, whole columns and blocks over 4,096 cells are stored as
+ranges, not per cell: `formats: [{ "range": "A:A", "style": { "bold": true } }]`,
+oldest first. Formatting a column or the whole sheet costs about as much as
+formatting one cell, and `clear` cuts the cleared block out of the ranges. A
+cell's own `style` wins over ranges; there `false` turns a range's flag off and
+`numFmt: null` resets its number format.
+
+### Limits
+
+```ts
+createWorkbook(snapshot, {
+  limits: { maxRows, maxCols, maxCells, maxTabs, maxTouchedCells, maxFormatRanges },
+});
+```
+
+The engine checks them while it works, so a batch is rejected (code
+`limit_exceeded`, nothing changes) before it builds what would pass a limit.
+`maxCells` counts stored cells across all tabs (`wb.cellCount`),
+`maxTouchedCells` the cells one batch writes, and `maxFormatRanges` format
+ranges per tab (default 10,000). Rows and columns default to Excel's limits; the
+others are unlimited. A snapshot over a limit throws on load.
+
+### Large batches without stalls
+
+`await wb.applyAsync(ops, { sliceMs: 5, origin, signal })` executes on a draft
+and yields to the event loop every `sliceMs`, then commits at once: readers only
+ever see the workbook before or after the batch, and it is all-or-nothing like
+`apply`. Calls queue in order; sync `apply`, `undo` and `redo` return `busy` /
+`false` while one is pending. `signal` aborts until recalculation starts. Its
+undo step restores the sheets as they were, so per-origin undo cannot skip it.
+The UI uses it for pastes over 20,000 cells.
 
 ### Fluent API
 
@@ -408,28 +441,39 @@ Measured with `vp run size` (gzip level 9) on Nov 28, 2026.
 
 | File                  | Contents                                                   |    Raw |    Gzip |
 | --------------------- | ---------------------------------------------------------- | -----: | ------: |
-| `dist/resheet.umd.js` | core + UI + Preact + CSS, minified                         | 173 kB | 60.1 kB |
-| `dist/index.js`       | `@valschr/resheet`: core + UI, not minified, no Preact     | 260 kB | 77.8 kB |
-| `dist/core.js`        | `@valschr/resheet/core`, not minified                      | 133 kB | 42.3 kB |
-| `dist/react.js`       | `@valschr/resheet/react`: core + UI + Preact, not minified | 277 kB | 83.6 kB |
+| `dist/resheet.umd.js` | core + UI + Preact + CSS, minified                         | 185 kB | 64.1 kB |
+| `dist/index.js`       | `@valschr/resheet`: core + UI, not minified, no Preact     | 283 kB | 84.7 kB |
+| `dist/core.js`        | `@valschr/resheet/core`, not minified                      | 156 kB | 49.0 kB |
+| `dist/react.js`       | `@valschr/resheet/react`: core + UI + Preact, not minified | 300 kB | 90.5 kB |
 | `dist/styles.css`     | `@valschr/resheet/styles.css`                              |  18 kB |  3.7 kB |
 
 The ESM files are left unminified for app bundlers, which minify them. CI fails
-when the UMD file grows past 62 kB (`scripts/size.ts`).
+when the UMD file grows past 68 kB (`scripts/size.ts`).
 
 ## Performance
 
 Measured in Chromium on the demo's 50,000 rows by 50 columns sheet (Apple M1 Mac mini):
 
-| Measurement                                                  | Result                                                               |
-| ------------------------------------------------------------ | -------------------------------------------------------------------- |
-| DOM size while scrolling                                     | about 38 rows, 456 cells                                             |
-| Steady scrolling (140 px per frame)                          | median frame 16.7 ms, p95 17.7 ms, max 19.8 ms, no frames over 50 ms |
-| Fast scrolling (1,400 px per frame)                          | median 16.7 ms, max 25.8 ms, no blank areas                          |
-| Type and commit one cell                                     | 15 to 17 ms including re-render                                      |
-| Load 2.5 million cells in one `set` batch                    | 1.2 to 1.3 s                                                         |
-| Sort or filter 50,000 rows                                   | 4 to 14 ms                                                           |
-| Recalculate after editing one cell in a 10,000-formula chain | only the dependent cells are recomputed                              |
+| Measurement                               | Result                                                               |
+| ----------------------------------------- | -------------------------------------------------------------------- |
+| DOM size while scrolling                  | about 38 rows, 456 cells                                             |
+| Steady scrolling (140 px per frame)       | median frame 16.7 ms, p95 17.7 ms, max 19.8 ms, no frames over 50 ms |
+| Fast scrolling (1,400 px per frame)       | median 16.7 ms, max 25.8 ms, no blank areas                          |
+| Type and commit one cell                  | 15 to 17 ms including re-render                                      |
+| Load 2.5 million cells in one `set` batch | 1.2 to 1.3 s                                                         |
+| Sort or filter 50,000 rows                | 4 to 14 ms                                                           |
+
+In Node 26 on the same machine (`apply` in one call; `applyAsync` with 5 ms slices):
+
+| Measurement                                                  | Before (0.3.0)                          | Now                    |
+| ------------------------------------------------------------ | --------------------------------------- | ---------------------- |
+| `format` A1:Z100000 bold over 2.5M filled cells              | 4.3 s                                   | 107 ms                 |
+| `format` A:A (whole column)                                  | per cell                                | 47 ms                  |
+| Undo that format                                             | 1.0 s                                   | under 1 ms             |
+| Heap after loading 2.5M cells and formatting them            | 2.2 GB                                  | 0.8 GB                 |
+| `applyAsync` 2.5M cells: longest event-loop stall            | (sync: 4.1 s)                           | 72 ms (3.2 s in total) |
+| `applyAsync` 50,000 formulas: longest stall                  | (sync: 0.36 s)                          | 16 ms                  |
+| Recalculate after editing one cell in a 10,000-formula chain | only the dependent cells are recomputed |
 
 ## Examples
 

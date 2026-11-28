@@ -5,6 +5,7 @@
 import type {
   ApplyOptions,
   ApplyResult,
+  AsyncApplyOptions,
   CellAddr,
   HistoryOptions,
   Op,
@@ -85,6 +86,8 @@ export interface SpreadsheetHandle {
   readonly workbook: Workbook;
   /** Applies ops; pass `{ origin: "agent" }` so change events and per-origin undo can tell agent edits apart. */
   apply(ops: Op[] | Op, opts?: ApplyOptions): ApplyResult;
+  /** apply for large batches: works in slices on a draft, commits at once (see Workbook.applyAsync). */
+  applyAsync(ops: Op[] | Op, opts?: AsyncApplyOptions): Promise<ApplyResult>;
   snapshot(): WorkbookSnapshot;
   read(range?: string, opts?: { tab?: string; maxRows?: number }): ReadResult;
   /** Undoes the last step, or the last step of `{ origin }` (see Workbook.undo). */

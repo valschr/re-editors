@@ -11,6 +11,7 @@ import {
   isTags,
   type Op,
   type Sheet,
+  styleAt,
 } from "../core/index.ts";
 import { shiftFormula } from "../formula/index.ts";
 
@@ -119,7 +120,8 @@ export function fillOps(
       vals[ri]![ci] = isFormula(input)
         ? shiftFormula(input as string, rows[ri]! - rows[sr]!, ci - sc)
         : input;
-      sts[ri]![ci] = src[j]?.style;
+      const [sr2, sc2] = pos(s0 + j);
+      sts[ri]![ci] = styleAt(sheet, rows[sr2]!, c1 + sc2);
     });
   }
   // Target rows and columns (indices), then one set per run of stored rows.
@@ -151,7 +153,7 @@ export function fillOps(
         const key = JSON.stringify(styleFields(sts[run[a]!]![ci]));
         let b = a + 1;
         while (b < run.length && JSON.stringify(styleFields(sts[run[b]!]![ci])) === key) b++;
-        const has = run.slice(a, b).some((ri) => cell(ri, ci)?.style);
+        const has = run.slice(a, b).some((ri) => styleAt(sheet, rows[ri]!, c1 + ci));
         if (sts[run[a]!]![ci] || has)
           fmts.push({
             op: "format",

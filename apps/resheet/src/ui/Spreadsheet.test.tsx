@@ -1510,3 +1510,22 @@ describe("origins, undo scope and flash", () => {
     }
   });
 });
+
+describe("large pastes", () => {
+  test("run through applyAsync and select the pasted block when done", async () => {
+    const { wb, grid, addr, v } = setup();
+    const text = Array.from({ length: 2500 }, (_, r) =>
+      Array.from({ length: 10 }, (_, c) => r * 10 + c).join("\t"),
+    ).join("\n");
+    clip(grid, "paste", text);
+    expect(v("A1")).toBeNull(); // still running
+    expect(!wb.apply([{ op: "set", range: "Z1", values: [[1]] }]).ok).toBe(true); // busy meanwhile
+    // Batches queue: an empty one resolves after the paste has committed.
+    await act(async () => void (await wb.applyAsync([])));
+    expect(v("A1")).toBe(0);
+    expect(v("J2500")).toBe(24_999);
+    expect(addr()).toBe("A1:J2500");
+    expect(wb.undo()).toBe(true);
+    expect(v("A1")).toBeNull();
+  });
+});

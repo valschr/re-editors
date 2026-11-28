@@ -15,6 +15,19 @@ import {
   type RangeAddr,
   toBounds,
 } from "./address.ts";
+import {
+  addFormat,
+  applyFormat,
+  CELL_FORMAT_MAX,
+  DECIMAL_KINDS,
+  type FormatChange,
+  formatBounds,
+  patchOver,
+  rangePatch,
+  samePatch,
+  shiftFormats,
+  subtractFormats,
+} from "./formats.ts";
 import { type Tx, setProp, shiftTracked, writeCell } from "./history.ts";
 import { splitTags } from "./input.ts";
 import { didYouMean, unknownTabMessage } from "./suggest.ts";
@@ -29,11 +42,12 @@ import {
   getCell,
   isFormula,
   NUM_FMT_KINDS,
-  type NumFmt,
   type NumFmtKind,
+  rangeStyle,
   type Scalar,
   type Sheet,
   type StoredInput,
+  styleAt,
   TAG_COLORS,
   type TagColor,
   type WorkbookState,
@@ -168,7 +182,6 @@ export const MAX_FROZEN_ROWS = 1000;
 export const MAX_FROZEN_COLS = 50;
 
 const CURRENCY_RE = /^[A-Z]{3}$/;
-const DECIMAL_KINDS: readonly NumFmtKind[] = ["number", "percent", "currency"];
 const isDecimals = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 10;
 
 /** Problem with a stored number format, or undefined when valid. */
@@ -182,32 +195,6 @@ export function numFmtProblem(v: unknown): string | undefined {
   if (v.currency !== undefined && !(typeof v.currency === "string" && CURRENCY_RE.test(v.currency)))
     return 'currency must be a 3-letter ISO code like "EUR"';
 }
-
-/** The number format a format op gives a cell whose current format is `old`. */
-function nextNumFmt(
-  old: NumFmt | undefined,
-  op: { numberFormat?: "general" | NumFmtKind; decimals?: number; currency?: string },
-): NumFmt | undefined {
-  const { numberFormat: kind, decimals, currency } = op;
-  if (kind === "general") return undefined;
-  if (kind !== undefined)
-    return {
-      kind,
-      ...(decimals !== undefined && { decimals }),
-      ...(currency !== undefined && { currency }),
-    };
-  if (currency !== undefined) {
-    const d = decimals ?? (old && DECIMAL_KINDS.includes(old.kind) ? old.decimals : undefined);
-    return { kind: "currency", ...(d !== undefined && { decimals: d }), currency };
-  }
-  if (decimals === undefined) return old;
-  if (!old) return { kind: "number", decimals };
-  return DECIMAL_KINDS.includes(old.kind) ? { ...old, decimals } : old;
-}
-
-const sameNumFmt = (a: NumFmt | undefined, b: NumFmt | undefined) =>
-  a === b ||
-  (!!a && !!b && a.kind === b.kind && a.decimals === b.decimals && a.currency === b.currency);
 
 const TAB_NAME_BAD = /[[\]:*?/\\]/;
 
@@ -450,16 +437,112 @@ function checkValues(values: unknown, range: string): string | undefined {
 
 // ---------------------------------------------------------------- execution
 
+/**
+ * Hard limits enforced while ops execute: a batch that would pass one fails
+ * with code "limit_exceeded" before it builds the rest, and nothing changes.
+ */
+export interface Limits {
+  /** Rows per tab (default and maximum 1,048,576). */
+  maxRows?: number;
+  /** Columns per tab (default and maximum 16,384). */
+  maxCols?: number;
+  /** Stored cells (with content or their own style) across all tabs. */
+  maxCells?: number;
+  /** Tabs in the workbook. */
+  maxTabs?: number;
+  /** Cells one batch may write (set, clear, cell formats). */
+  maxTouchedCells?: number;
+  /** Format ranges per tab (default 10,000). */
+  maxFormatRanges?: number;
+}
+
+export const DEFAULT_MAX_FORMAT_RANGES = 10_000;
+
+/** Limits with every field set. */
+export type FullLimits = Required<Limits>;
+
+export function fullLimits(l: Limits = {}): FullLimits {
+  const n = (v: number | undefined, max: number) =>
+    v === undefined ? max : Math.max(0, Math.min(Math.floor(v), max));
+  return {
+    maxRows: Math.max(1, n(l.maxRows, MAX_ROWS)),
+    maxCols: Math.max(1, n(l.maxCols, MAX_COLS)),
+    maxCells: n(l.maxCells, Infinity),
+    maxTabs: Math.max(1, n(l.maxTabs, Infinity)),
+    maxTouchedCells: n(l.maxTouchedCells, Infinity),
+    maxFormatRanges: n(l.maxFormatRanges, DEFAULT_MAX_FORMAT_RANGES),
+  };
+}
+
+export const limitFailure = (message: string) => new OpFailure("limit_exceeded", message);
+
 export interface ExecContext {
   state: WorkbookState;
   tx: Tx;
   /** Id for a new sheet. */
   newId(): string;
+  limits?: FullLimits;
 }
+
+/**
+ * A deep copy of shape-valid ops (as structuredClone would make), yielding
+ * every few thousand cells of `set` values.
+ */
+export function* cloneOpsSteps(ops: readonly Op[]): Generator<void, Op[], void> {
+  const out: Op[] = [];
+  let n = 0;
+  for (const op of ops) {
+    if (op.op !== "set") {
+      out.push(structuredClone(op));
+      continue;
+    }
+    const values: CellInput[][] = [];
+    for (const row of op.values) {
+      values.push(row.map((v) => (typeof v === "object" && v ? { tags: [...v.tags] } : v)));
+      n += row.length;
+      if (n >= STEP) {
+        n = 0;
+        yield;
+      }
+    }
+    out.push({ ...op, values });
+  }
+  return out;
+}
+
+/** Cells visited between yields of executeSteps. */
+const STEP = 2048;
 
 /** Executes one shape-valid op. Throws OpFailure on contextual errors. */
 export function executeOp(ctx: ExecContext, op: Op): void {
+  for (const _ of executeSteps(ctx, op));
+}
+
+/**
+ * Executes one shape-valid op, yielding every few thousand cells so an async
+ * caller can pause between slices. Throws OpFailure on contextual errors.
+ */
+export function* executeSteps(ctx: ExecContext, op: Op): Generator<void, void, void> {
   const { state, tx } = ctx;
+  const lim = ctx.limits ?? fullLimits();
+  let n = 0;
+  const grow = (sheet: Sheet, rows: number, cols: number) => {
+    if (rows > lim.maxRows)
+      throw limitFailure(`"${sheet.name}" would grow to ${rows} rows; the limit is ${lim.maxRows}`);
+    if (cols > lim.maxCols)
+      throw limitFailure(
+        `"${sheet.name}" would grow to ${cols} columns; the limit is ${lim.maxCols}`,
+      );
+    if (rows > sheet.rowCount) setProp(tx, sheet, "rowCount", rows, "layout");
+    if (cols > sheet.colCount) setProp(tx, sheet, "colCount", cols, "layout");
+  };
+  const setFormats = (sheet: Sheet, list: Sheet["formats"]) => {
+    if (list.length > lim.maxFormatRanges && list.length > sheet.formats.length)
+      throw limitFailure(
+        `"${sheet.name}" would have ${list.length} format ranges; the limit is ${lim.maxFormatRanges}`,
+      );
+    setProp(tx, sheet, "formats", list, "layout");
+  };
   const sheetFor = (name: string | undefined): Sheet => {
     if (name === undefined) return findSheet(state, state.activeSheetId) ?? state.sheets[0]!;
     const s = findSheet(state, name.trim());
@@ -473,10 +556,12 @@ export function executeOp(ctx: ExecContext, op: Op): void {
       const r = parseRange(op.range)!;
       const sheet = target(r);
       const { row: r0, col: c0 } = r.start;
-      op.values.forEach((rowVals, i) =>
-        rowVals.forEach((v, j) => {
+      grow(sheet, r0 + op.values.length, c0 + op.values[0]!.length);
+      for (let i = 0; i < op.values.length; i++) {
+        const rowVals = op.values[i]!;
+        for (let j = 0; j < rowVals.length; j++) {
           const old = getCell(sheet, r0 + i, c0 + j);
-          const input = storedInput(v);
+          const input = storedInput(rowVals[j]!);
           let cell: Cell | undefined;
           if (input !== null) {
             cell = { input };
@@ -484,50 +569,69 @@ export function executeOp(ctx: ExecContext, op: Op): void {
           } else if (old?.style) cell = { input: "" };
           if (cell && old?.style) cell.style = old.style;
           writeCell(tx, sheet, r0 + i, c0 + j, cell);
-        }),
-      );
-      grow(tx, sheet, r0 + op.values.length, c0 + op.values[0]!.length);
+          if (++n % STEP === 0) yield;
+        }
+      }
       return;
     }
     case "clear": {
       const r = parseRange(op.range)!;
       const sheet = target(r);
-      for (const [row, col] of cellsIn(sheet, toBounds(r, sheet.rowCount, sheet.colCount)))
+      for (const [row, col] of cellsIn(sheet, toBounds(r, sheet.rowCount, sheet.colCount))) {
         writeCell(tx, sheet, row, col, undefined);
+        if (++n % STEP === 0) yield;
+      }
+      // Format ranges lose the cleared block (whole rows/columns: to the last row/column).
+      const fb = formatBounds(r);
+      if (sheet.formats.length) {
+        const list = subtractFormats(sheet.formats, fb);
+        if (list.length !== sheet.formats.length || list.some((f, i) => f !== sheet.formats[i]))
+          setFormats(sheet, list);
+      }
       return;
     }
     case "format": {
       const r = parseRange(op.range)!;
       const sheet = target(r);
       const b = toBounds(r, sheet.rowCount, sheet.colCount);
-      const flags = (["bold", "italic", "strike"] as const).filter((k) => op[k] !== undefined);
-      const numFmt =
-        op.numberFormat !== undefined || op.decimals !== undefined || op.currency !== undefined;
-      for (let row = b.r1; row <= b.r2; row++)
-        for (let col = b.c1; col <= b.c2; col++) {
-          const old = getCell(sheet, row, col);
-          const style: CellStyle = { ...old?.style };
-          let diff = false;
-          for (const k of flags) {
-            if (op[k] === !style[k]) diff = true;
-            if (op[k]) style[k] = true;
-            else delete style[k];
+      const change: FormatChange = op;
+      grow(sheet, b.r2 + 1, b.c2 + 1);
+      const area = (b.r2 - b.r1 + 1) * (b.c2 - b.c1 + 1);
+      if (!r.wholeCols && !r.wholeRows && area <= CELL_FORMAT_MAX) {
+        // Small block: each cell's own style.
+        for (let row = b.r1; row <= b.r2; row++)
+          for (let col = b.c1; col <= b.c2; col++) {
+            const old = getCell(sheet, row, col);
+            const want = applyFormat(styleAt(sheet, row, col, old), change);
+            const style = patchOver(want, rangeStyle(sheet, row, col));
+            if (samePatch(style, old?.style)) continue;
+            writeCell(tx, sheet, row, col, withStyle(old, style));
+            if (++n % STEP === 0) yield;
           }
-          if (numFmt) {
-            const next = nextNumFmt(style.numFmt, op);
-            if (!sameNumFmt(next, style.numFmt)) diff = true;
-            if (next) style.numFmt = next;
-            else delete style.numFmt;
-          }
-          if (!diff) continue;
-          const empty = Object.keys(style).length === 0;
-          let cell: Cell | undefined = { ...old, input: old?.input ?? "" };
-          if (empty) delete cell.style;
-          else cell.style = style;
-          if (empty && cell.input === "") cell = undefined;
-          writeCell(tx, sheet, row, col, cell);
-        }
-      grow(tx, sheet, b.r2 + 1, b.c2 + 1);
+        return;
+      }
+      // Large block, whole rows or columns: one format range, plus the cells
+      // inside that have their own style (they keep exact per-cell results).
+      const fb = formatBounds(r);
+      // An absolute format (no decimals/currency relative to the current one)
+      // only needs fixing in cells with their own style; the range covers the rest.
+      const relative =
+        change.numberFormat === undefined &&
+        (change.decimals !== undefined || change.currency !== undefined);
+      const cells: { row: number; col: number; old: Cell; want: CellStyle }[] = [];
+      for (const [row, col] of cellsIn(sheet, fb)) {
+        const old = getCell(sheet, row, col)!;
+        if (relative || old.style)
+          cells.push({ row, col, old, want: applyFormat(styleAt(sheet, row, col, old), change) });
+        if (++n % STEP === 0) yield;
+      }
+      const at = styleAt(sheet, fb.r1, fb.c1)?.numFmt;
+      setFormats(sheet, addFormat(sheet.formats, { ...fb, style: rangePatch(change, at) }));
+      for (const { row, col, old, want } of cells) {
+        const style = patchOver(want, rangeStyle(sheet, row, col));
+        if (!samePatch(style, old.style)) writeCell(tx, sheet, row, col, withStyle(old, style));
+        if (++n % STEP === 0) yield;
+      }
       return;
     }
     case "insertRows":
@@ -546,6 +650,10 @@ export function executeOp(ctx: ExecContext, op: Op): void {
             "out_of_range",
             `inserting ${count} rows would exceed ${MAX_ROWS} rows`,
           );
+        if (sheet.rowCount + count > lim.maxRows)
+          throw limitFailure(
+            `inserting ${count} rows would give "${sheet.name}" ${sheet.rowCount + count} rows; the limit is ${lim.maxRows}`,
+          );
       } else {
         if (at >= sheet.rowCount)
           throw new OpFailure(
@@ -563,7 +671,18 @@ export function executeOp(ctx: ExecContext, op: Op): void {
       shiftTracked(tx, sheet.id, "row", at, count, insert);
       const rows = new Map<number, Map<number, Cell>>();
       for (const [k, v] of shiftKeys(sheet.rows, at, count, insert)) rows.set(k, new Map(v));
+      let dropped = 0;
+      if (!insert) for (let k = at; k < at + count; k++) dropped += sheet.rows.get(k)?.size ?? 0;
+      countCells(tx, -dropped);
       setProp(tx, sheet, "rows", rows, "rebuild");
+      if (sheet.formats.length)
+        setProp(
+          tx,
+          sheet,
+          "formats",
+          shiftFormats(sheet.formats, "row", at, count, insert),
+          "layout",
+        );
       setProp(
         tx,
         sheet,
@@ -592,6 +711,10 @@ export function executeOp(ctx: ExecContext, op: Op): void {
             "out_of_range",
             `inserting ${count} columns would exceed ${MAX_COLS} columns`,
           );
+        if (sheet.colCount + count > lim.maxCols)
+          throw limitFailure(
+            `inserting ${count} columns would give "${sheet.name}" ${sheet.colCount + count} columns; the limit is ${lim.maxCols}`,
+          );
       } else {
         if (at >= sheet.colCount)
           throw new OpFailure(
@@ -607,11 +730,24 @@ export function executeOp(ctx: ExecContext, op: Op): void {
       rewriteAll(ctx, { kind: op.op, sheet: sheet.name, at, count });
       shiftTracked(tx, sheet.id, "col", at, count, insert);
       const rows = new Map<number, Map<number, Cell>>();
+      let kept = 0;
+      let before = 0;
       for (const [r, row] of sheet.rows) {
         const shifted = new Map(shiftKeys(row, at, count, insert));
+        before += row.size;
+        kept += shifted.size;
         if (shifted.size) rows.set(r, shifted);
       }
+      countCells(tx, kept - before);
       setProp(tx, sheet, "rows", rows, "rebuild");
+      if (sheet.formats.length)
+        setProp(
+          tx,
+          sheet,
+          "formats",
+          shiftFormats(sheet.formats, "col", at, count, insert),
+          "layout",
+        );
       setProp(
         tx,
         sheet,
@@ -660,6 +796,8 @@ export function executeOp(ctx: ExecContext, op: Op): void {
           `a tab named "${name}" already exists (names are case-insensitive). Tabs: ${tabList(state).join(", ")}`,
         );
       const n = state.sheets.length;
+      if (n >= lim.maxTabs)
+        throw limitFailure(`the workbook already has ${n} tabs; the limit is ${lim.maxTabs}`);
       const index = op.index ?? n;
       if (index > n)
         throw new OpFailure(
@@ -768,9 +906,21 @@ export function executeOp(ctx: ExecContext, op: Op): void {
 const byName = (state: WorkbookState, name: string) =>
   state.sheets.find((s) => s.name.toLowerCase() === name.toLowerCase());
 
-function grow(tx: Tx, sheet: Sheet, rows: number, cols: number): void {
-  if (rows > sheet.rowCount) setProp(tx, sheet, "rowCount", rows, "layout");
-  if (cols > sheet.colCount) setProp(tx, sheet, "colCount", cols, "layout");
+/** A copy of a cell with a new own style; undefined when nothing is left. */
+function withStyle(old: Cell | undefined, style: Cell["style"]): Cell | undefined {
+  const input = old?.input ?? "";
+  if (!style && input === "") return undefined;
+  const cell: Cell = { ...old, input };
+  if (style) cell.style = style;
+  else delete cell.style;
+  return cell;
+}
+
+/** Records a change in the stored-cell count made outside writeCell (row/column deletes). */
+function countCells(tx: Tx, delta: number): void {
+  if (!delta) return;
+  tx.cellDelta += delta;
+  tx.log.push((t) => countCells(t, -delta));
 }
 
 /** Stored cells inside bounds, iterating whichever side is smaller. */

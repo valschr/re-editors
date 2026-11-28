@@ -52,11 +52,38 @@ export interface NumFmt {
   currency?: string;
 }
 
+/** The style a cell shows: flags that are on, and its number format. */
 export interface CellStyle {
   bold?: boolean;
   italic?: boolean;
   strike?: boolean;
   numFmt?: NumFmt;
+}
+
+/**
+ * A style change layered over what is below it: `false` turns a flag off and
+ * `numFmt: null` restores "general" where a format range set them. Absent
+ * fields keep what is below.
+ */
+export interface StylePatch {
+  bold?: boolean;
+  italic?: boolean;
+  strike?: boolean;
+  numFmt?: NumFmt | null;
+}
+
+/**
+ * A format applied to a block of cells (0-based, inclusive). Whole columns
+ * reach row MAX_ROWS - 1 and whole rows reach column MAX_COLS - 1, so they also
+ * cover rows and columns added later. Later ranges override earlier ones; a
+ * cell's own `style` overrides all ranges.
+ */
+export interface FormatRange {
+  r1: number;
+  c1: number;
+  r2: number;
+  c2: number;
+  style: StylePatch;
 }
 
 /** A computed value. null is a blank. */
@@ -66,7 +93,8 @@ export interface Cell {
   input: StoredInput;
   /** Cached result, only for formula cells (set by the formula engine). */
   value?: Computed;
-  style?: CellStyle;
+  /** The cell's own style, over the sheet's format ranges. */
+  style?: StylePatch;
 }
 
 export type FilterKind = "equals" | "contains" | "gt" | "lt" | "hasTag" | "in";
@@ -105,6 +133,8 @@ export interface Sheet {
   frozenRows: number;
   /** Columns frozen at the left (0 = none). */
   frozenCols: number;
+  /** Formats of large blocks, whole rows and whole columns, oldest first (never mutated in place). */
+  formats: FormatRange[];
 }
 
 export interface WorkbookState {
@@ -142,21 +172,72 @@ export function createSheet(id: string, name: string): Sheet {
     tagColors: {},
     frozenRows: 0,
     frozenCols: 0,
+    formats: [],
   };
 }
 
 /** A copy of a style that shares no objects with the original. */
-export function copyStyle(style: CellStyle): CellStyle {
+export function copyStyle<S extends StylePatch>(style: S): S {
   return style.numFmt ? { ...style, numFmt: { ...style.numFmt } } : { ...style };
+}
+
+const FLAGS = ["bold", "italic", "strike"] as const;
+
+/** The sheet's format ranges at a cell, folded (later ranges win). */
+export function rangeStyle(sheet: Sheet, row: number, col: number): StylePatch {
+  const out: StylePatch = {};
+  for (const f of sheet.formats)
+    if (row >= f.r1 && row <= f.r2 && col >= f.c1 && col <= f.c2) Object.assign(out, f.style);
+  return out;
+}
+
+/** The style a patch shows: flags that are on and a number format, or undefined for none. */
+export function shownStyle(p: StylePatch | undefined): CellStyle | undefined {
+  if (!p) return undefined;
+  let out: CellStyle | undefined;
+  for (const k of FLAGS) if (p[k]) (out ??= {})[k] = true;
+  if (p.numFmt) (out ??= {}).numFmt = p.numFmt;
+  return out;
+}
+
+/** The style shown at a cell: format ranges with the cell's own style on top. */
+export function styleAt(
+  sheet: Sheet,
+  row: number,
+  col: number,
+  cell: Cell | undefined = getCell(sheet, row, col),
+): CellStyle | undefined {
+  if (!sheet.formats.length) return shownStyle(cell?.style);
+  const p = rangeStyle(sheet, row, col);
+  if (cell?.style) Object.assign(p, cell.style);
+  return shownStyle(p);
 }
 
 export function getCell(sheet: Sheet, row: number, col: number): Cell | undefined {
   return sheet.rows.get(row)?.get(col);
 }
 
-/** Stores or deletes (cell undefined) a cell. Does not record history. */
-export function putCell(sheet: Sheet, row: number, col: number, cell: Cell | undefined): void {
+/**
+ * Stores or deletes (cell undefined) a cell. Does not record history. With
+ * `cow` (a draft), maps not created by the draft are copied before changing.
+ */
+export function putCell(
+  sheet: Sheet,
+  row: number,
+  col: number,
+  cell: Cell | undefined,
+  cow?: { owned: WeakSet<object> },
+): void {
+  if (cow && !cow.owned.has(sheet.rows)) {
+    sheet.rows = new Map(sheet.rows);
+    cow.owned.add(sheet.rows);
+  }
   let r = sheet.rows.get(row);
+  if (r && cow && !cow.owned.has(r)) {
+    r = new Map(r);
+    cow.owned.add(r);
+    sheet.rows.set(row, r);
+  }
   if (!cell) {
     if (!r) return;
     r.delete(col);
@@ -165,6 +246,7 @@ export function putCell(sheet: Sheet, row: number, col: number, cell: Cell | und
   }
   if (!r) {
     r = new Map();
+    cow?.owned.add(r);
     sheet.rows.set(row, r);
   }
   r.set(col, cell);

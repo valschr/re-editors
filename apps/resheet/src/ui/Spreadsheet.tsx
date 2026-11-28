@@ -19,6 +19,7 @@ import {
   parseRange,
   parseTypedInputFormatted,
   type Workbook,
+  styleAt,
 } from "../core/index.ts";
 import { toBounds } from "../core/address.ts";
 import { type Clip, copyRange, pasteOps, readClipboard, writeClipboard } from "./clipboard.ts";
@@ -114,6 +115,9 @@ const ARROW: Record<string, [number, number]> = {
 };
 
 let uid = 0;
+
+/** Pastes over this many cells use applyAsync (the page keeps responding). */
+const ASYNC_PASTE_CELLS = 20_000;
 
 /** UI state and actions. Implements the chrome contract (UiController). */
 export class Ctl implements UiController {
@@ -428,7 +432,7 @@ export class Ctl implements UiController {
       const range = formatCellAddress(e);
       const ops: Op[] = [{ op: "set", tab: s.name, range, values: [[input]] }];
       // "$5", "12%", "2026-12-20" also set the format, unless the cell already has one of that kind.
-      if (numFmt && s.rows.get(e.row)?.get(e.col)?.style?.numFmt?.kind !== numFmt.kind)
+      if (numFmt && styleAt(s, e.row, e.col)?.numFmt?.kind !== numFmt.kind)
         ops.push({ op: "format", tab: s.name, range, ...fmtFields(numFmt) });
       this.apply(ops);
     }
@@ -838,7 +842,7 @@ export class Ctl implements UiController {
   toggle(k: "bold" | "italic"): void {
     if (this.readOnly) return;
     const { row, col } = this.syncSel().anchor;
-    const on = !this.wb.activeSheet.rows.get(row)?.get(col)?.style?.[k];
+    const on = !styleAt(this.wb.activeSheet, row, col)?.[k];
     this.onSel(k === "bold" ? { op: "format", bold: on } : { op: "format", italic: on });
   }
 
@@ -903,19 +907,31 @@ export class Ctl implements UiController {
         }
       : undefined;
     const p = pasteOps(text, this.clip, b, s.name, at);
-    if (!p.rows.length || !this.apply(p.ops).ok) return;
-    // Select the pasted rows that are displayed now.
+    if (!p.rows.length) return;
+    // Large pastes run in slices so the page stays responsive while they apply.
+    if (p.rows.length * p.cols > ASYNC_PASTE_CELLS) {
+      void this.wb.applyAsync(p.ops, { origin: "user" }).then((r) => {
+        if (r.ok) this.selectPasted(p.rows, b.c1, p.cols);
+      });
+      return;
+    }
+    if (!this.apply(p.ops).ok) return;
+    this.selectPasted(p.rows, b.c1, p.cols);
+  }
+
+  /** Selects the pasted rows that are displayed now. */
+  private selectPasted(rows: number[], c1: number, cols: number): void {
     const v2 = this.view();
-    const ds = p.rows.map((r) => toDisplay(v2, r)).filter((d) => d >= 0);
+    const ds = rows.map((r) => toDisplay(v2, r)).filter((d) => d >= 0);
     if (!ds.length) return this.update();
     this.setSel({
-      anchor: { row: toStored(v2, ds[0]!), col: b.c1 },
+      anchor: { row: toStored(v2, ds[0]!), col: c1 },
       focus: {
         row: toStored(
           v2,
           ds.reduce((m, d) => Math.max(m, d)),
         ),
-        col: b.c1 + p.cols - 1,
+        col: c1 + cols - 1,
       },
     });
   }
@@ -925,6 +941,7 @@ export class Ctl implements UiController {
     return {
       workbook: wb,
       apply: (ops, opts) => wb.apply(ops, opts),
+      applyAsync: (ops, opts) => wb.applyAsync(ops, opts),
       snapshot: () => wb.snapshot(),
       read: (range, opts) => wb.read(range, opts),
       undo: (opts) => wb.undo(opts),

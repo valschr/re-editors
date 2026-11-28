@@ -229,15 +229,20 @@ function App() {
       }
       const name = wb.getSheet("Big") ? `Big${wb.state.sheets.length}` : "Big";
       const t0 = performance.now();
-      const result = target().apply(
-        [
-          { op: "addTab", name },
-          { op: "set", range: "A1", values },
-        ],
-        { origin: "agent" },
-      );
-      const ms = Math.round(performance.now() - t0);
-      show({ ok: result.ok, tab: name, cells: 2_500_000, applyMs: ms }, !result.ok);
+      // applyAsync works in 5 ms slices, so the page keeps responding while it runs.
+      show("Applying 2,500,000 cells in slices (the page stays responsive)…");
+      void target()
+        .applyAsync(
+          [
+            { op: "addTab", name },
+            { op: "set", range: "A1", values },
+          ],
+          { origin: "agent" },
+        )
+        .then((result) => {
+          const ms = Math.round(performance.now() - t0);
+          show({ ok: result.ok, tab: name, cells: 2_500_000, applyMs: ms }, !result.ok);
+        });
     }, 30);
   };
   const toggleDark = () => {

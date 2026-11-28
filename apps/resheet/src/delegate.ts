@@ -1,6 +1,16 @@
 import type { SpreadsheetHandle } from "./ui/types.ts";
 
-const METHODS = ["apply", "snapshot", "read", "undo", "redo", "select", "focus", "flash"] as const;
+const METHODS = [
+  "apply",
+  "snapshot",
+  "read",
+  "undo",
+  "redo",
+  "select",
+  "focus",
+  "flash",
+  "applyAsync",
+] as const;
 
 /**
  * A SpreadsheetHandle that forwards every call to `get()` at call time, so it

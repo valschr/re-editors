@@ -1,7 +1,14 @@
 // Contract between core/ and the formula engine. core/ depends only on this
 // file and on formula/index.ts exports; the engine reads the live WorkbookState.
 
+import type { Cow } from "../core/history.ts";
 import type { WorkbookState } from "../core/model.ts";
+
+/** A draft state to calculate instead of the live one, with its copy-on-write set. */
+export interface Draft {
+  state: WorkbookState;
+  cow: Cow;
+}
 
 export interface CellKey {
   sheetId: string;
@@ -35,6 +42,15 @@ export interface FormulaEngine {
    * Returns the recomputed formula cells whose value changed (as for rebuild).
    */
   update(changed: CellKey[]): CellKey[];
+  /**
+   * rebuild and update as generators that yield every few thousand cells, run
+   * against `draft` when given (the live state is not touched: cells shared
+   * with it are copied before their value is written). The engine's own index
+   * then describes the draft; rebuild() against the live state if the draft is
+   * dropped.
+   */
+  rebuildSteps(draft?: Draft): Generator<void, CellKey[], void>;
+  updateSteps(changed: CellKey[], draft?: Draft): Generator<void, CellKey[], void>;
   /** Counters for tests and profiling. */
   readonly stats: { evaluations: number };
 }
