@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>redoc UMD demo</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        font-family: system-ui, sans-serif;
+        background: #fafafa;
+        color: #0a0a0a;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 18px;
+      }
+      p {
+        margin: 0 0 12px;
+        color: #525252;
+        font-size: 13px;
+      }
+      button {
+        font: inherit;
+        font-size: 13px;
+        padding: 6px 12px;
+        border: 1px solid #d4d4d4;
+        border-radius: 6px;
+        background: #fff;
+        cursor: pointer;
+      }
+      pre {
+        max-height: 220px;
+        overflow: auto;
+        padding: 8px;
+        border: 1px solid #e5e5e5;
+        border-radius: 6px;
+        background: #fff;
+        font-size: 12px;
+        white-space: pre-wrap;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin: 12px 0;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #0a0a0a;
+          color: #fafafa;
+        }
+        p {
+          color: #a1a1aa;
+        }
+        button,
+        pre {
+          background: #18181b;
+          color: inherit;
+          border-color: #2e2e32;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Run `vp run build` first. Opens from file:// with only the UMD file loaded.
+      `vp run artifact` inlines that file into this page as dist/artifact.html.
+    -->
+    <h1>re/doc</h1>
+    <p>Single-file demo: one script, no network. The buttons run an "agent script".</p>
+    <div id="app"></div>
+    <div class="row">
+      <button id="agent">Run agent script</button>
+      <button id="undo">Undo</button>
+      <button id="read">read()</button>
+      <button id="docx">Download .docx</button>
+    </div>
+    <pre id="out"></pre>
+    <script src="../dist/redoc.umd.js"></script>
+    <script>
+      const out = document.getElementById("out");
+      const editor = Redoc.mount(document.getElementById("app"), { height: 480 });
+      editor.apply([
+        { op: "setTitle", title: "Launch plan" },
+        {
+          op: "insert",
+          markdown:
+            "Type here, or press **/** for blocks. Select text for the formatting bar.\n\n## Goals\n\n- Ship the beta to 50 teams\n- Collect feedback weekly\n\n## Open questions\n\n- [ ] Pricing for teams\n- [x] Name",
+        },
+      ]);
+      document.getElementById("agent").onclick = () => {
+        const res = editor.apply(
+          [
+            {
+              op: "insert",
+              markdown: "## Risks\n\n| Risk | Owner |\n|---|---|\n| Supplier delay | Sam |",
+            },
+            { op: "replaceText", find: "50 teams", replace: "**80** teams" },
+            { op: "mark", block: "b3", find: "beta", bold: true },
+          ],
+          { origin: "agent" },
+        );
+        out.textContent = JSON.stringify(res, null, 2);
+        if (res.ok) editor.flash(res.changed);
+      };
+      document.getElementById("undo").onclick = () => editor.undo();
+      document.getElementById("read").onclick = () => (out.textContent = editor.read());
+      document.getElementById("docx").onclick = async () => {
+        const bytes = await editor.doc.toDOCX();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([bytes], { type: Redoc.DOCX_TYPE }));
+        a.download = (editor.doc.title || "document") + ".docx";
+        a.click();
+      };
+    </script>
+  </body>
+</html>

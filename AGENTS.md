@@ -6,8 +6,10 @@ pnpm workspace with one folder per app under `apps/`. Each app has its own
 ```
 apps/
   resheet/   @valschr/resheet: agent-first spreadsheet component (library, demo, docs)
+  redoc/     @valschr/redoc: agent-first document editor (re/doc; library, demo, docs)
+  reslide/   @valschr/reslide: agent-first slide editor (re/slide; library, demo, docs)
 assets/      README media for resheet (published npm READMEs link to these URLs; keep the paths)
-.github/     CI (check, test, build) and the GitHub Pages deploy of the resheet demo
+.github/     CI (check, test, build) and the GitHub Pages deploy of the demos (resheet at /, redoc at /redoc/, reslide at /reslide/)
 vite.config.ts  workspace-wide staged checks, lint and format; per-app overrides use apps/<name>/** globs
 ```
 

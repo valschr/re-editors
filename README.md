@@ -9,6 +9,8 @@ A pnpm workspace with one app per folder under [`apps/`](apps).
 | App                            | What it is                                                                                                                                                                        |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`apps/resheet`](apps/resheet) | [`@valschr/resheet`](https://www.npmjs.com/package/@valschr/resheet): an agent-first spreadsheet component for Preact and React. [Live demo](https://valschr.github.io/resheet/). |
+| [`apps/redoc`](apps/redoc)     | re/doc (`@valschr/redoc`, not yet published): an agent-first document editor for Preact and React, with docx export.                                                              |
+| [`apps/reslide`](apps/reslide) | re/slide (`@valschr/reslide`, not yet published): an agent-first slide editor for Preact and React, with pptx export.                                                             |
 
 ## Development
 

@@ -1,0 +1,741 @@
+/* reslide styles. The editor chrome reads shadcn CSS variables with built-in
+   fallbacks and follows a `.dark` ancestor or prefers-color-scheme. Slide
+   content uses the deck theme (inline styles), never the host's tokens. */
+.sl-root {
+  --sl-background: var(--background, #ffffff);
+  --sl-foreground: var(--foreground, #0a0a0a);
+  --sl-muted: var(--muted, #f4f4f5);
+  --sl-muted-foreground: var(--muted-foreground, #71717a);
+  --sl-border: var(--border, #e4e4e7);
+  --sl-primary: var(--primary, #2563eb);
+  --sl-ring: var(--ring, #2563eb);
+  --sl-destructive: var(--destructive, #dc2626);
+  --sl-stage-bg: #ececef;
+  --sl-select: #2563eb;
+  --sl-accent: rgb(37 99 235 / 0.1);
+  --sl-radius: var(--radius, 0.5rem);
+  --sl-flash-ms: 1500ms;
+
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--sl-border);
+  border-radius: var(--sl-radius);
+  background: var(--sl-background);
+  color: var(--sl-foreground);
+  font-family: var(--font-sans, "Geist", "Inter", system-ui, sans-serif);
+  font-size: 14px;
+  line-height: 1.4;
+  outline: none;
+}
+@media (prefers-color-scheme: dark) {
+  .sl-root:not(.light, .light *) {
+    --sl-background: var(--background, #0a0a0a);
+    --sl-foreground: var(--foreground, #fafafa);
+    --sl-muted: var(--muted, #1c1c1e);
+    --sl-muted-foreground: var(--muted-foreground, #a1a1aa);
+    --sl-border: var(--border, #2e2e32);
+    --sl-primary: var(--primary, #3b82f6);
+    --sl-ring: var(--ring, #3b82f6);
+    --sl-destructive: var(--destructive, #f87171);
+    --sl-stage-bg: #141416;
+    --sl-select: #3b82f6;
+    --sl-accent: rgb(59 130 246 / 0.18);
+  }
+}
+.dark .sl-root,
+.sl-root.dark {
+  --sl-background: var(--background, #0a0a0a);
+  --sl-foreground: var(--foreground, #fafafa);
+  --sl-muted: var(--muted, #1c1c1e);
+  --sl-muted-foreground: var(--muted-foreground, #a1a1aa);
+  --sl-border: var(--border, #2e2e32);
+  --sl-primary: var(--primary, #3b82f6);
+  --sl-ring: var(--ring, #3b82f6);
+  --sl-destructive: var(--destructive, #f87171);
+  --sl-stage-bg: #141416;
+  --sl-select: #3b82f6;
+  --sl-accent: rgb(59 130 246 / 0.18);
+}
+
+/* Neutralise host form styles (e.g. a global `input { width: 100% }`). */
+.sl-root :where(input, button, select, textarea) {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+  max-height: none;
+  height: auto;
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: none;
+}
+.sl-root *,
+.sl-present * {
+  box-sizing: border-box;
+}
+
+/* ---------------------------------------------------------------- header and toolbar */
+.sl-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--sl-border);
+}
+.sl-root .sl-deck-title {
+  width: 180px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--sl-radius) - 2px);
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+}
+.sl-root .sl-deck-title:hover {
+  border-color: var(--sl-border);
+}
+.sl-root .sl-deck-title:focus {
+  border-color: var(--sl-ring);
+  outline: none;
+}
+.sl-toolbar {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.sl-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--sl-border);
+}
+.sl-spacer {
+  flex: 1;
+}
+.sl-root .sl-btn,
+.sl-root .sl-text-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: calc(var(--sl-radius) - 2px);
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.sl-root .sl-text-btn {
+  padding: 0 10px;
+  border: 1px solid var(--sl-border);
+}
+.sl-root .sl-btn:hover:not(:disabled),
+.sl-root .sl-text-btn:hover:not(:disabled) {
+  background: var(--sl-muted);
+}
+.sl-root .sl-btn[aria-pressed="true"],
+.sl-root .sl-btn[aria-expanded="true"] {
+  background: var(--sl-accent);
+}
+.sl-root .sl-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.sl-root .sl-btn:focus-visible,
+.sl-root .sl-text-btn:focus-visible,
+.sl-item:focus-visible {
+  outline: 2px solid var(--sl-ring);
+  outline-offset: 1px;
+}
+.sl-root .sl-present-btn {
+  padding: 0 12px;
+  border: 1px solid var(--sl-border);
+  font-weight: 500;
+}
+.sl-size {
+  min-width: 64px;
+  text-align: left;
+}
+.sl-a {
+  padding: 0 2px;
+  border-bottom: 3px solid;
+  font-weight: 600;
+}
+.sl-bg-chip {
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--sl-border);
+  border-radius: 4px;
+}
+
+/* ---------------------------------------------------------------- popovers */
+.sl-dd {
+  position: relative;
+}
+.sl-pop {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  max-height: 360px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--sl-border);
+  border-radius: var(--sl-radius);
+  background: var(--sl-background);
+  color: var(--sl-foreground);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+.sl-context {
+  position: fixed;
+  top: auto;
+  left: auto;
+  z-index: 50;
+}
+.sl-root .sl-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: calc(var(--sl-radius) - 3px);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sl-root .sl-item:hover:not(:disabled) {
+  background: var(--sl-muted);
+}
+.sl-root .sl-item[aria-checked="true"] {
+  font-weight: 600;
+}
+.sl-root .sl-item.danger {
+  color: var(--sl-destructive);
+}
+.sl-root .sl-item:disabled {
+  opacity: 0.4;
+}
+.sl-pop-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--sl-border);
+}
+.sl-muted {
+  margin-left: auto;
+  color: var(--sl-muted-foreground);
+  font-size: 12px;
+}
+.sl-theme-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 22px;
+  border: 2px solid;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.sl-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px;
+}
+.sl-colors-label {
+  color: var(--sl-muted-foreground);
+  font-size: 11px;
+}
+.sl-swatches {
+  display: grid;
+  grid-template-columns: repeat(5, 24px);
+  gap: 6px;
+}
+.sl-root .sl-swatch {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--sl-border);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.sl-root .sl-swatch.on {
+  outline: 2px solid var(--sl-ring);
+  outline-offset: 1px;
+}
+.sl-custom {
+  overflow: hidden;
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+}
+.sl-custom input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sl-row {
+  display: flex;
+  gap: 6px;
+}
+.sl-link-wrap {
+  position: absolute;
+  z-index: 30;
+  top: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.sl-link {
+  position: static;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.sl-root .sl-link input {
+  width: 280px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--sl-border);
+  border-radius: calc(var(--sl-radius) - 2px);
+  background: var(--sl-background);
+  color: inherit;
+}
+
+/* ---------------------------------------------------------------- layout */
+.sl-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.sl-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.sl-empty-deck {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: var(--sl-stage-bg);
+  color: var(--sl-muted-foreground);
+}
+
+/* ---------------------------------------------------------------- slide strip */
+.sl-strip {
+  position: relative;
+  flex: none;
+  width: 200px;
+  overflow-y: auto;
+  border-right: 1px solid var(--sl-border);
+  outline: none;
+  user-select: none;
+}
+.sl-strip:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--sl-ring);
+}
+.sl-strip-inner {
+  position: relative;
+}
+.sl-strip-empty {
+  padding: 16px;
+  color: var(--sl-muted-foreground);
+}
+.sl-thumb {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 8px 8px 4px;
+  cursor: pointer;
+}
+.sl-num {
+  width: 18px;
+  padding-top: 2px;
+  color: var(--sl-muted-foreground);
+  font-size: 12px;
+  text-align: right;
+}
+.sl-thumb-frame {
+  position: relative;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--sl-border);
+  overflow: hidden;
+}
+.sl-thumb.on .sl-thumb-frame {
+  border-color: var(--sl-select);
+  box-shadow: none;
+}
+.sl-thumb.hidden .sl-thumb-frame {
+  opacity: 0.45;
+}
+.sl-thumb.flash .sl-thumb-frame {
+  animation: sl-flash var(--sl-flash-ms) ease-out;
+}
+.sl-hidden-mark {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+}
+.sl-drop {
+  position: absolute;
+  left: 28px;
+  right: 8px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--sl-select);
+}
+
+/* ---------------------------------------------------------------- canvas */
+.sl-canvas {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sl-stage-bg);
+  outline: none;
+}
+.sl-stage-box {
+  position: relative;
+  flex: none;
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 0.12),
+    0 4px 16px rgb(0 0 0 / 0.08);
+}
+.sl-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: 0 0;
+  touch-action: none;
+}
+.sl-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sl-box {
+  position: absolute;
+}
+.sl-box.sel {
+  outline: calc(2px * var(--sl-inv, 1)) solid var(--sl-select);
+}
+.sl-box.over {
+  outline: calc(2px * var(--sl-inv, 1)) dashed #ef4444;
+}
+.sl-box.sel.over {
+  outline-style: dashed;
+  outline-color: #ef4444;
+}
+.sl-box.flash {
+  animation: sl-flash var(--sl-flash-ms) ease-out;
+}
+.sl-handle {
+  position: absolute;
+  width: calc(10px * var(--sl-inv, 1));
+  height: calc(10px * var(--sl-inv, 1));
+  margin: calc(-5px * var(--sl-inv, 1)) 0 0 calc(-5px * var(--sl-inv, 1));
+  border: calc(1.5px * var(--sl-inv, 1)) solid var(--sl-select);
+  border-radius: 2px;
+  background: #fff;
+  pointer-events: auto;
+}
+.h-nw {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+.h-n {
+  left: 50%;
+  top: 0;
+  cursor: ns-resize;
+}
+.h-ne {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+.h-e {
+  left: 100%;
+  top: 50%;
+  cursor: ew-resize;
+}
+.h-se {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+.h-s {
+  left: 50%;
+  top: 100%;
+  cursor: ns-resize;
+}
+.h-sw {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+.h-w {
+  left: 0;
+  top: 50%;
+  cursor: ew-resize;
+}
+.sl-guide {
+  position: absolute;
+  background: #ec4899;
+}
+.sl-guide.v {
+  top: 0;
+  bottom: 0;
+  width: calc(1px * var(--sl-inv, 1));
+}
+.sl-guide.h {
+  left: 0;
+  right: 0;
+  height: calc(1px * var(--sl-inv, 1));
+}
+@keyframes sl-flash {
+  from {
+    box-shadow: 0 0 0 calc(6px * var(--sl-inv, 1)) rgb(250 204 21 / 0.8);
+  }
+  to {
+    box-shadow: 0 0 0 0 rgb(250 204 21 / 0);
+  }
+}
+
+/* ---------------------------------------------------------------- slide content (shared renderer) */
+.sl-slide {
+  position: relative;
+  overflow: hidden;
+  text-align: left;
+}
+.sl-scaled {
+  position: relative;
+  overflow: hidden;
+}
+.sl-scaler {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.sl-el {
+  position: absolute;
+}
+.sl-mode-edit .sl-el {
+  cursor: move;
+}
+.sl-text {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow-wrap: break-word;
+}
+.sl-flow {
+  flex: none;
+  min-width: 0;
+}
+.sl-p {
+  position: relative;
+  min-height: 1.2em;
+  margin: 0 0 0.25em;
+}
+.sl-p:last-child {
+  margin-bottom: 0;
+}
+.sl-p[data-list] {
+  padding-left: calc((var(--lvl, 0) + 1) * 1.25em);
+}
+.sl-p[data-list]::before {
+  position: absolute;
+  left: calc(var(--lvl, 0) * 1.25em);
+  width: 1.25em;
+  content: "•";
+}
+.sl-p[data-list="bullet"][data-lvl="1"]::before,
+.sl-p[data-list="bullet"][data-lvl="3"]::before {
+  content: "–";
+}
+.sl-p[data-list="number"]::before {
+  content: attr(data-n) ".";
+}
+.sl-slide code,
+.sl-editor code {
+  padding: 0 0.15em;
+  border-radius: 0.15em;
+  background: rgb(127 127 127 / 0.18);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.92em;
+}
+.sl-slide a,
+.sl-editor a {
+  color: inherit;
+  text-decoration: underline;
+}
+.sl-mode-edit a,
+.sl-mode-thumb a {
+  pointer-events: none;
+}
+.sl-prompt {
+  opacity: 0.45;
+}
+.sl-mode-edit .sl-empty {
+  outline: 3px dashed rgb(127 127 127 / 0.45);
+  outline-offset: -3px;
+}
+.sl-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+.sl-img-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+  height: 100%;
+  background: rgb(127 127 127 / 0.12);
+  color: rgb(127 127 127 / 0.9);
+  font-size: 32px;
+}
+.sl-shape {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.sl-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+}
+.sl-line {
+  pointer-events: none;
+}
+.sl-mode-edit .sl-line .sl-hit {
+  pointer-events: stroke;
+}
+.sl-table {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.sl-table td {
+  border-top: 1.5px solid var(--sl-rule);
+  overflow-wrap: break-word;
+}
+.sl-table tr:first-child td {
+  border-top: 0;
+}
+.sl-table tr.sl-th td {
+  background: var(--sl-head);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- in-place editor */
+.sl-editor {
+  z-index: 5;
+  cursor: text;
+}
+.sl-editor .sl-flow {
+  min-height: 1.2em;
+  outline: none;
+  white-space: pre-wrap;
+}
+.sl-cell-editor {
+  height: auto;
+  box-shadow: 0 0 0 calc(2px * var(--sl-inv, 1)) var(--sl-select);
+}
+
+/* ---------------------------------------------------------------- notes */
+.sl-notes {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  border-top: 1px solid var(--sl-border);
+}
+.sl-root .sl-notes-toggle {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--sl-muted-foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+.sl-root .sl-notes textarea {
+  height: 72px;
+  min-height: 40px;
+  padding: 4px 12px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  resize: vertical;
+  outline: none;
+}
+
+/* ---------------------------------------------------------------- present mode */
+.sl-present {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  outline: none;
+  cursor: pointer;
+}
+.sl-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.sl-readonly .sl-mode-edit .sl-el {
+  cursor: default;
+}

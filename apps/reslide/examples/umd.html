@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>reslide UMD demo</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        font-family: system-ui, sans-serif;
+        background: #fafafa;
+        color: #0a0a0a;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 18px;
+      }
+      p {
+        margin: 0 0 12px;
+        color: #525252;
+        font-size: 13px;
+      }
+      button {
+        font: inherit;
+        font-size: 13px;
+        padding: 6px 12px;
+        border: 1px solid #d4d4d4;
+        border-radius: 6px;
+        background: #fff;
+        cursor: pointer;
+      }
+      pre {
+        max-height: 220px;
+        overflow: auto;
+        padding: 8px;
+        border: 1px solid #e5e5e5;
+        border-radius: 6px;
+        background: #fff;
+        font-size: 12px;
+        white-space: pre-wrap;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin: 12px 0;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #0a0a0a;
+          color: #fafafa;
+        }
+        p {
+          color: #a1a1aa;
+        }
+        button,
+        pre {
+          background: #18181b;
+          color: inherit;
+          border-color: #2e2e32;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Run `vp run build` first. Opens from file:// with only the UMD file loaded.
+      `vp run artifact` inlines that file into this page as dist/artifact.html.
+    -->
+    <h1>re/slide</h1>
+    <p>Single-file demo: one script, no network. The buttons run an "agent script".</p>
+    <div id="app"></div>
+    <div class="row">
+      <button id="agent">Run agent script</button>
+      <button id="undo">Undo</button>
+      <button id="read">read()</button>
+      <button id="present">Present</button>
+      <button id="pptx">Download .pptx</button>
+    </div>
+    <pre id="out"></pre>
+    <script src="../dist/reslide.umd.js"></script>
+    <script>
+      const out = document.getElementById("out");
+      const editor = Reslide.mount(document.getElementById("app"), { height: 480 });
+      editor.apply([
+        { op: "setTitle", title: "Launch plan" },
+        {
+          op: "addSlide",
+          id: "cover",
+          layout: "title",
+          content: { title: "Launch plan", subtitle: "Double-click text to edit it" },
+        },
+        {
+          op: "addSlide",
+          id: "goals",
+          layout: "title-body",
+          content: {
+            title: "Goals",
+            body: "- Ship the beta to 50 teams\n- Collect feedback weekly",
+          },
+        },
+      ]);
+      document.getElementById("agent").onclick = () => {
+        const res = editor.apply(
+          [
+            {
+              op: "setText",
+              slide: "goals",
+              element: "body",
+              text: "- Ship the beta to **80** teams\n- Collect feedback weekly\n  - Fridays",
+            },
+            {
+              op: "addElement",
+              slide: "goals",
+              type: "shape",
+              id: "tag",
+              shape: "rounded",
+              x: 1500,
+              y: 880,
+              w: 300,
+              h: 96,
+              fill: "accent",
+              text: "New",
+            },
+            {
+              op: "addSlide",
+              id: "risks",
+              layout: "two-column",
+              content: { title: "Risks", left: "- Supplier delay", right: "- Hiring" },
+            },
+          ],
+          { origin: "agent" },
+        );
+        out.textContent = JSON.stringify(res, null, 2);
+        if (res.ok) editor.flash(res.changed);
+      };
+      document.getElementById("undo").onclick = () => editor.undo();
+      document.getElementById("read").onclick = () =>
+        (out.textContent = JSON.stringify(editor.read(), null, 2));
+      document.getElementById("present").onclick = () => editor.present();
+      document.getElementById("pptx").onclick = async () => {
+        const bytes = await editor.deck.toPPTX();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([bytes], { type: Reslide.PPTX_TYPE }));
+        a.download = (editor.deck.title || "deck") + ".pptx";
+        a.click();
+      };
+    </script>
+  </body>
+</html>

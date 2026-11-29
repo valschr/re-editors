@@ -1,6 +1,6 @@
 name: Demo (GitHub Pages)
 
-# Builds apps/resheet/examples/demo as a static site and publishes it to GitHub Pages.
+# Builds the resheet playground (site root) and the redoc (/redoc/) and reslide (/reslide/) playgrounds and publishes them to GitHub Pages.
 # One-time setup: Settings -> Pages -> Source: "GitHub Actions".
 
 on:
@@ -31,6 +31,18 @@ jobs:
         working-directory: apps/resheet
         env:
           VITE_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+      # re/doc's playground is published under /redoc/.
+      - run: vp run demo:build
+        working-directory: apps/redoc
+        env:
+          VITE_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+      - run: cp -r apps/redoc/site apps/resheet/site/redoc
+      # re/slide's playground is published under /reslide/.
+      - run: vp run demo:build
+        working-directory: apps/reslide
+        env:
+          VITE_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+      - run: cp -r apps/reslide/site apps/resheet/site/reslide
       - uses: actions/upload-pages-artifact@v4
         with:
           path: apps/resheet/site

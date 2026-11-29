@@ -22,7 +22,12 @@ export default defineConfig({
     overrides: [
       {
         // Architecture rule: the headless core and formula engine stay free of UI code.
-        files: ["apps/resheet/src/core/**", "apps/resheet/src/formula/**"],
+        files: [
+          "apps/resheet/src/core/**",
+          "apps/resheet/src/formula/**",
+          "apps/redoc/src/core/**",
+          "apps/reslide/src/core/**",
+        ],
         rules: {
           "no-restricted-imports": [
             "error",
@@ -31,7 +36,7 @@ export default defineConfig({
                 {
                   group: ["preact", "preact/*", "**/ui/**", "../ui", "../../ui"],
                   message:
-                    "core/ and formula/ must not import UI code (see apps/resheet/AGENTS.md).",
+                    "core/ (and resheet's formula/) must not import UI code (see the app's AGENTS.md).",
                 },
               ],
             },
@@ -43,6 +48,12 @@ export default defineConfig({
   },
 
   fmt: {
-    ignorePatterns: ["**/dist/**", "**/site/**", "pnpm-lock.yaml", "apps/resheet/plan.md"],
+    ignorePatterns: [
+      "**/dist/**",
+      "**/site/**",
+      "pnpm-lock.yaml",
+      "apps/resheet/plan.md",
+      "apps/*/plan.md",
+    ],
   },
 });

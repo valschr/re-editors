@@ -1,0 +1,98 @@
+{
+  "name": "@valschr/reslide",
+  "version": "0.1.0",
+  "description": "Agent-first slide editor for Preact and React: JSON operations, layouts with placeholders, Markdown text, pptx export.",
+  "keywords": [
+    "ai-agent",
+    "editor",
+    "json-operations",
+    "llm",
+    "markdown",
+    "pptx",
+    "preact",
+    "presentation",
+    "react",
+    "slides"
+  ],
+  "homepage": "https://valschr.github.io/resheet/reslide/",
+  "bugs": {
+    "url": "https://github.com/valschr/resheet/issues"
+  },
+  "license": "MIT",
+  "author": "valschr",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/valschr/resheet.git",
+    "directory": "apps/reslide"
+  },
+  "files": [
+    "dist",
+    "!dist/artifact.html",
+    "styles.css.d.ts"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "unpkg": "./dist/reslide.umd.js",
+  "jsdelivr": "./dist/reslide.umd.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js"
+    },
+    "./styles.css": {
+      "types": "./styles.css.d.ts",
+      "default": "./dist/styles.css"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "dev": "vp dev examples/demo",
+    "demo:build": "vp build examples/demo --base ./ --outDir ../../site --emptyOutDir",
+    "build": "vp pack",
+    "test": "vp test",
+    "check": "vp check",
+    "size": "vpx scripts/size.ts",
+    "prepublishOnly": "vp run build",
+    "smoke:umd": "vpx scripts/umd-smoke.ts",
+    "pack:check": "vpx scripts/pack-check.ts",
+    "artifact": "vpx scripts/artifact-page.ts",
+    "readme:guide": "vpx scripts/readme-guide.ts"
+  },
+  "devDependencies": {
+    "@testing-library/preact": "^3.2.6",
+    "@types/node": "^26.6.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "happy-dom": "^21.0.4",
+    "preact": "^11.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "preact": "^11.0.0",
+    "react": ">=18.0.0"
+  },
+  "peerDependenciesMeta": {
+    "preact": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  }
+}

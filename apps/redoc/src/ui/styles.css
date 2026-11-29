@@ -1,0 +1,661 @@
+/* redoc styles. Reads shadcn CSS variables with built-in fallbacks.
+   Dark mode follows a `.dark` ancestor or prefers-color-scheme. */
+.dc-root {
+  --dc-background: var(--background, #ffffff);
+  --dc-foreground: var(--foreground, #0a0a0a);
+  --dc-muted: var(--muted, #f5f5f5);
+  --dc-muted-foreground: var(--muted-foreground, #737373);
+  --dc-border: var(--border, #e5e5e5);
+  --dc-primary: var(--primary, #2563eb);
+  --dc-ring: var(--ring, #2563eb);
+  --dc-link: #2563eb;
+  --dc-accent: rgb(37 99 235 / 0.1);
+  --dc-code-bg: rgb(0 0 0 / 0.05);
+  --dc-find: rgb(250 204 21 / 0.45);
+  --dc-find-current: rgb(249 115 22 / 0.6);
+  --dc-radius: var(--radius, 0.5rem);
+  --dc-flash-ms: 1500ms;
+  --dc-quote-bar: color-mix(in srgb, var(--dc-foreground) 18%, transparent);
+  --dc-quote-text: color-mix(in srgb, var(--dc-foreground) 78%, transparent);
+
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius);
+  background: var(--dc-background);
+  color: var(--dc-foreground);
+  font-family: var(--font-sans, "Geist", "Inter", system-ui, sans-serif);
+  font-size: 16px;
+  line-height: 1.6;
+}
+@media (prefers-color-scheme: dark) {
+  .dc-root:not(.light, .light *) {
+    --dc-background: var(--background, #0a0a0a);
+    --dc-foreground: var(--foreground, #fafafa);
+    --dc-muted: var(--muted, #1c1c1e);
+    --dc-muted-foreground: var(--muted-foreground, #a1a1aa);
+    --dc-border: var(--border, #2e2e32);
+    --dc-primary: var(--primary, #3b82f6);
+    --dc-ring: var(--ring, #3b82f6);
+    --dc-link: #60a5fa;
+    --dc-accent: rgb(59 130 246 / 0.18);
+    --dc-code-bg: rgb(255 255 255 / 0.08);
+    --dc-find: rgb(250 204 21 / 0.35);
+    --dc-find-current: rgb(249 115 22 / 0.55);
+  }
+}
+.dark .dc-root,
+.dc-root.dark {
+  --dc-background: var(--background, #0a0a0a);
+  --dc-foreground: var(--foreground, #fafafa);
+  --dc-muted: var(--muted, #1c1c1e);
+  --dc-muted-foreground: var(--muted-foreground, #a1a1aa);
+  --dc-border: var(--border, #2e2e32);
+  --dc-primary: var(--primary, #3b82f6);
+  --dc-ring: var(--ring, #3b82f6);
+  --dc-link: #60a5fa;
+  --dc-accent: rgb(59 130 246 / 0.18);
+  --dc-code-bg: rgb(255 255 255 / 0.08);
+  --dc-find: rgb(250 204 21 / 0.35);
+  --dc-find-current: rgb(249 115 22 / 0.55);
+}
+
+/* Neutralise host form styles (e.g. a global `input { width: 100% }`). */
+.dc-root :where(input, button, select, textarea) {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+  max-height: none;
+  height: auto;
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: none;
+}
+.dc-root :where(h1, h2, h3, p, ul, ol, li, blockquote, pre, figure, figcaption, table, hr) {
+  margin: 0;
+  padding: 0;
+}
+
+/* ---------------------------------------------------------------- toolbar */
+.dc-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--dc-border);
+  background: var(--dc-background);
+}
+.dc-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--dc-border);
+}
+.dc-root .dc-btn,
+.dc-root .dc-text-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: calc(var(--dc-radius) - 2px);
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+}
+.dc-root .dc-text-btn {
+  padding: 0 10px;
+}
+.dc-root .dc-btn:hover:not(:disabled),
+.dc-root .dc-text-btn:hover:not(:disabled) {
+  background: var(--dc-muted);
+}
+.dc-root .dc-btn:disabled,
+.dc-root .dc-text-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.dc-root .dc-btn.dc-on,
+.dc-root .dc-text-btn.dc-on {
+  background: var(--dc-accent);
+  color: var(--dc-primary);
+}
+.dc-root .dc-btn:focus-visible,
+.dc-root .dc-text-btn:focus-visible,
+.dc-root .dc-type:focus-visible {
+  outline: 2px solid var(--dc-ring);
+  outline-offset: 1px;
+}
+.dc-root .dc-type {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--dc-border);
+  border-radius: calc(var(--dc-radius) - 2px);
+  background: var(--dc-background);
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- page */
+.dc-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.dc-auto .dc-scroll {
+  overflow: visible;
+}
+.dc-auto {
+  overflow: visible;
+}
+.dc-page {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 784px;
+  margin: 0 auto;
+  padding: 40px 32px 24px 64px;
+}
+.dc-root .dc-title {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0 0 10px;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: inherit;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.dc-root .dc-title::placeholder {
+  color: var(--dc-muted-foreground);
+  opacity: 0.6;
+}
+.dc-doc {
+  outline: none;
+}
+.dc-blocks-end {
+  min-height: 80px;
+  cursor: text;
+}
+.dc-ro .dc-blocks-end {
+  display: none;
+}
+.dc-empty-doc {
+  padding: 3px 0;
+  color: var(--dc-muted-foreground);
+  cursor: text;
+}
+
+/* ---------------------------------------------------------------- blocks */
+.dc-block {
+  position: relative;
+  border-radius: 4px;
+  /* Long documents: skip layout and paint of blocks far off screen. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 28px;
+}
+/* content-visibility also clips painting to the block's box, which would hide
+   the gutter and the table bar (both sit outside it). Lift it where used. */
+.dc-block:hover,
+.dc-block:focus-within,
+.dc-block.dc-selected {
+  content-visibility: visible;
+}
+.dc-text {
+  min-height: 1.6em;
+  padding: 3px 2px;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  caret-color: var(--dc-foreground);
+}
+.dc-text.dc-empty[data-placeholder]::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  color: var(--dc-muted-foreground);
+  opacity: 0.6;
+  pointer-events: none;
+}
+/* Paragraph placeholders show only on the focused block. */
+.dc-p.dc-empty[data-placeholder]:not(:focus)::before,
+.dc-ro .dc-text.dc-empty::before {
+  content: none;
+}
+.dc-h1,
+.dc-h2,
+.dc-h3 {
+  font-weight: 650;
+  line-height: 1.3;
+}
+.dc-h1 {
+  margin-top: 1.4em;
+  font-size: 1.875em;
+}
+.dc-h2 {
+  margin-top: 1.1em;
+  font-size: 1.5em;
+}
+.dc-h3 {
+  margin-top: 0.9em;
+  font-size: 1.25em;
+}
+/* No gap above the first block (headings and quotes carry a top margin). */
+.dc-doc > :first-child {
+  margin-top: 0;
+}
+.dc-paragraph,
+.dc-list {
+  margin-top: 2px;
+}
+.dc-text strong {
+  font-weight: 650;
+}
+.dc-text a {
+  color: var(--dc-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: text;
+}
+.dc-ro .dc-text a {
+  cursor: pointer;
+}
+.dc-text code {
+  padding: 0.15em 0.3em;
+  border-radius: 4px;
+  background: var(--dc-code-bg);
+  font-family: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace);
+  font-size: 0.875em;
+}
+
+/* Lists: flat items, indented by level. */
+.dc-list {
+  list-style: none;
+}
+.dc-li {
+  display: flex;
+  align-items: flex-start;
+  padding-left: calc(var(--dc-level, 0) * 26px);
+}
+.dc-li > .dc-text {
+  flex: 1;
+  min-width: 0;
+}
+.dc-marker {
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  min-width: 24px;
+  padding: 3px 2px 0 0;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.dc-bullet > .dc-marker {
+  font-size: 1.1em;
+  line-height: 1.45;
+}
+.dc-check {
+  width: 16px;
+  height: 16px;
+  margin: 0.3em 4px 0 0;
+  accent-color: var(--dc-primary);
+  cursor: pointer;
+}
+.dc-checked > .dc-text {
+  color: var(--dc-muted-foreground);
+  text-decoration: line-through;
+}
+
+/* Quotes: a soft bar and slightly muted, larger text; consecutive quotes share one bar. */
+.dc-quote {
+  margin: 10px 0;
+  padding: 2px 0 2px 18px;
+  border-radius: 0;
+  border-left: 3px solid var(--dc-quote-bar);
+  color: var(--dc-quote-text);
+  font-size: 1.0625em;
+}
+.dc-quote > .dc-gutter {
+  left: -55px;
+}
+.dc-quote + .dc-quote {
+  margin-top: -10px;
+  padding-top: 6px;
+}
+
+.dc-code {
+  margin: 6px 0;
+}
+.dc-code > pre {
+  padding: 14px 16px;
+  border-radius: calc(var(--dc-radius) - 2px);
+  background: var(--dc-muted);
+  font-family: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace);
+  font-size: 14px;
+  line-height: 1.5;
+  tab-size: 2;
+  white-space: pre;
+  overflow-x: auto;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.dc-root .dc-lang {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 100px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dc-muted-foreground);
+  font-size: 12px;
+  text-align: right;
+  opacity: 0;
+}
+.dc-code:hover .dc-lang,
+.dc-code:focus-within .dc-lang,
+.dc-ro .dc-lang {
+  opacity: 1;
+}
+.dc-root .dc-lang:focus {
+  outline: 1px solid var(--dc-border);
+  background: var(--dc-background);
+}
+
+.dc-divider {
+  padding: 10px 0;
+  cursor: default;
+}
+.dc-divider > hr {
+  height: 1px;
+  border: 0;
+  background: var(--dc-border);
+}
+
+.dc-table {
+  margin: 8px 0;
+}
+.dc-table-scroll {
+  overflow-x: auto;
+}
+.dc-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+.dc-table th,
+.dc-table td {
+  min-width: 80px;
+  padding: 0;
+  border: 1px solid var(--dc-border);
+  text-align: left;
+  vertical-align: top;
+}
+.dc-table th {
+  background: var(--dc-muted);
+  font-weight: 600;
+}
+.dc-cell {
+  padding: 6px 10px;
+  min-height: 1.6em;
+}
+.dc-tablebar {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius);
+  background: var(--dc-background);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
+}
+.dc-root .dc-tablebar .dc-text-btn {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.dc-image {
+  margin: 8px 0;
+}
+.dc-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: calc(var(--dc-radius) - 2px);
+}
+.dc-caption {
+  color: var(--dc-muted-foreground);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* Selection of whole blocks, focus and agent flashes. */
+.dc-selected {
+  background: var(--dc-accent);
+}
+.dc-selected .dc-text::selection,
+.dc-dragging .dc-text::selection {
+  background: transparent;
+}
+.dc-dragging {
+  user-select: none;
+}
+.dc-flash {
+  animation: dc-flash var(--dc-flash-ms) ease-in forwards;
+}
+@keyframes dc-flash {
+  from {
+    background: rgb(250 204 21 / 0.35);
+  }
+  to {
+    background: transparent;
+  }
+}
+.dc-drop-before {
+  box-shadow: inset 0 3px 0 -1px var(--dc-primary);
+}
+.dc-drop-after {
+  box-shadow: inset 0 -3px 0 -1px var(--dc-primary);
+}
+::highlight(dc-find) {
+  background: var(--dc-find, rgb(250 204 21 / 0.45));
+}
+::highlight(dc-find-current) {
+  background: var(--dc-find-current, rgb(249 115 22 / 0.6));
+}
+
+/* Gutter: + and drag handle beside the hovered block. */
+.dc-gutter {
+  position: absolute;
+  top: 2px;
+  left: -52px;
+  display: flex;
+  gap: 0;
+  opacity: 0;
+  transition: opacity 120ms;
+  user-select: none;
+}
+.dc-block:hover > .dc-gutter,
+.dc-gutter:focus-within {
+  opacity: 1;
+}
+.dc-root .dc-gutter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dc-muted-foreground);
+  cursor: pointer;
+}
+.dc-root .dc-gutter-btn:hover {
+  background: var(--dc-muted);
+}
+.dc-root .dc-grip {
+  cursor: grab;
+}
+
+/* ---------------------------------------------------------------- popovers */
+.dc-pop {
+  position: absolute;
+  z-index: 10;
+  box-sizing: border-box;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius);
+  background: var(--dc-background);
+  color: var(--dc-foreground);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.12);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.dc-slash {
+  width: 240px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+}
+.dc-root .dc-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: calc(var(--dc-radius) - 2px);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dc-root .dc-item.dc-active {
+  background: var(--dc-muted);
+}
+.dc-item kbd {
+  color: var(--dc-muted-foreground);
+  font-family: inherit;
+  font-size: 12px;
+}
+.dc-empty-note {
+  padding: 6px 10px;
+  color: var(--dc-muted-foreground);
+}
+.dc-float {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+}
+.dc-link {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 420px;
+  padding: 4px 4px 4px 10px;
+}
+.dc-link-url {
+  overflow: hidden;
+  color: var(--dc-link);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-root .dc-link input,
+.dc-root .dc-image-pop input,
+.dc-root .dc-find input {
+  flex: 1;
+  min-width: 180px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--dc-border);
+  border-radius: calc(var(--dc-radius) - 2px);
+  background: var(--dc-background);
+  color: inherit;
+  font-size: 14px;
+  outline: none;
+}
+.dc-root .dc-link input:focus,
+.dc-root .dc-image-pop input:focus,
+.dc-root .dc-find input:focus {
+  border-color: var(--dc-ring);
+}
+.dc-image-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 360px;
+  padding: 10px;
+}
+.dc-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.dc-root .dc-upload {
+  justify-content: flex-start;
+  border: 1px dashed var(--dc-border);
+}
+.dc-error {
+  color: var(--destructive, #dc2626);
+  font-size: 13px;
+}
+
+/* Find bar: under the toolbar. */
+.dc-find {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--dc-border);
+  background: var(--dc-background);
+  font-size: 14px;
+}
+.dc-count {
+  min-width: 72px;
+  color: var(--dc-muted-foreground);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.dc-root .dc-case {
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .dc-page {
+    padding: 24px 16px 16px 16px;
+  }
+  .dc-gutter {
+    display: none;
+  }
+  .dc-root .dc-title {
+    font-size: 28px;
+  }
+}

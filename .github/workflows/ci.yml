@@ -33,3 +33,25 @@ jobs:
       # Fails when the gzipped UMD bundle exceeds the limit in scripts/size.ts.
       - run: vp run size
         working-directory: apps/resheet
+      # apps/redoc: the @valschr/redoc package.
+      - run: vp run build
+        working-directory: apps/redoc
+      - run: vp run pack:check
+        working-directory: apps/redoc
+      - run: vp run smoke:umd
+        working-directory: apps/redoc
+      - run: vp run artifact
+        working-directory: apps/redoc
+      - run: vp run size
+        working-directory: apps/redoc
+      # apps/reslide: the @valschr/reslide package.
+      - run: vp run build
+        working-directory: apps/reslide
+      - run: vp run pack:check
+        working-directory: apps/reslide
+      - run: vp run smoke:umd
+        working-directory: apps/reslide
+      - run: vp run artifact
+        working-directory: apps/reslide
+      - run: vp run size
+        working-directory: apps/reslide
