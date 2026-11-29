@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>re/ editors</title>
+    <meta
+      name="description"
+      content="Agent-first editors: a spreadsheet, a document editor and a slide editor that AI agents change with JSON operations and people edit like the tools they know."
+    />
+    <style>
+      :root {
+        --bg: #fafafa;
+        --fg: #0a0a0a;
+        --muted: #525252;
+        --card: #ffffff;
+        --border: #e5e5e5;
+        --accent: #2563eb;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0a0a0a;
+          --fg: #fafafa;
+          --muted: #a1a1aa;
+          --card: #18181b;
+          --border: #2e2e32;
+          --accent: #60a5fa;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          16px/1.55 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      main {
+        max-width: 880px;
+        margin: 0 auto;
+        padding: 72px 16px 48px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 44px;
+        letter-spacing: -0.03em;
+      }
+      h1 span {
+        color: var(--accent);
+      }
+      .lead {
+        max-width: 620px;
+        margin: 12px 0 40px;
+        color: var(--muted);
+        font-size: 18px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 16px;
+      }
+      a.card {
+        display: block;
+        padding: 20px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--card);
+        color: inherit;
+        text-decoration: none;
+        transition:
+          border-color 0.15s,
+          transform 0.15s;
+      }
+      a.card:hover,
+      a.card:focus-visible {
+        border-color: var(--accent);
+        transform: translateY(-2px);
+      }
+      .card h2 {
+        margin: 0 0 6px;
+        font-size: 20px;
+      }
+      .card p {
+        margin: 0 0 14px;
+        color: var(--muted);
+        font-size: 15px;
+      }
+      .card .meta {
+        color: var(--accent);
+        font-size: 14px;
+        font-weight: 500;
+      }
+      ul {
+        margin: 40px 0 0;
+        padding-left: 20px;
+        color: var(--muted);
+      }
+      footer {
+        margin-top: 48px;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      footer a {
+        color: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1><span>re/</span> editors</h1>
+      <p class="lead">
+        Editors that AI agents change with small, validated JSON operations, and that people edit
+        like the tools they already know. Preact, React, a script tag or a single HTML file. No
+        runtime dependencies.
+      </p>
+      <div class="grid">
+        <a class="card" href="sheet/">
+          <h2>re/sheet</h2>
+          <p>A spreadsheet with formulas, filters, sorting and xlsx export.</p>
+          <span class="meta">Open the demo →</span>
+        </a>
+        <a class="card" href="doc/">
+          <h2>re/doc</h2>
+          <p>A document editor with blocks, Markdown in and out, and docx export.</p>
+          <span class="meta">Open the demo →</span>
+        </a>
+        <a class="card" href="slide/">
+          <h2>re/slide</h2>
+          <p>A slide editor with layouts, themes and pptx export.</p>
+          <span class="meta">Open the demo →</span>
+        </a>
+      </div>
+      <ul>
+        <li>Every edit is a JSON operation: atomic, undoable, with errors an agent can act on.</li>
+        <li>Stable ids for anything an agent refers to across calls.</li>
+        <li>A headless core that runs in Node, in tests or inside an agent's tool.</li>
+      </ul>
+      <footer>
+        Open source (MIT) ·
+        <a href="https://github.com/valschr/re-editors">github.com/valschr/re-editors</a>
+      </footer>
+    </main>
+  </body>
+</html>

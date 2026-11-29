@@ -7,14 +7,15 @@
 </p>
 
 <p align="center">
+  <a href="https://valschr.github.io/re-editors/doc/"><strong>Live demo</strong></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#operations">Operations</a> ·
   <a href="#reading-back">Reading back</a> ·
   <a href="#agent-guide">Agent guide</a>
 </p>
 
-> Part of the re/ family with [re/sheet](../resheet). Package: `@valschr/redoc`
-> (not yet published). Screenshots and a short video come with the first release.
+> Part of the re/ family with [re/sheet](../resheet) and [re/slide](../reslide). Package:
+> `@valschr/redoc` (not yet published). Screenshots and a short video come with the first release.
 
 ## Why re/doc
 

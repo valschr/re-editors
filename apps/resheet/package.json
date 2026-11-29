@@ -13,15 +13,15 @@
     "react",
     "spreadsheet"
   ],
-  "homepage": "https://valschr.github.io/resheet/",
+  "homepage": "https://valschr.github.io/re-editors/sheet/",
   "bugs": {
-    "url": "https://github.com/valschr/resheet/issues"
+    "url": "https://github.com/valschr/re-editors/issues"
   },
   "license": "MIT",
   "author": "valschr",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/valschr/resheet.git",
+    "url": "git+https://github.com/valschr/re-editors.git",
     "directory": "apps/resheet"
   },
   "files": [

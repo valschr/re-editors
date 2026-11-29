@@ -1,6 +1,6 @@
 name: Demo (GitHub Pages)
 
-# Builds the resheet playground (site root) and the redoc (/redoc/) and reslide (/reslide/) playgrounds and publishes them to GitHub Pages.
+# Publishes the re/ landing page (pages/) and the three playgrounds (/sheet/, /doc/, /slide/) to GitHub Pages.
 # One-time setup: Settings -> Pages -> Source: "GitHub Actions".
 
 on:
@@ -26,26 +26,29 @@ jobs:
         with:
           node-version: "26"
           cache: true
-      # Relative base (./), so the site works under /<repo>/ without configuration.
+      # Each playground builds with a relative base (./), so it works in any subfolder.
       - run: vp run demo:build
         working-directory: apps/resheet
         env:
           VITE_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
-      # re/doc's playground is published under /redoc/.
       - run: vp run demo:build
         working-directory: apps/redoc
         env:
           VITE_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
-      - run: cp -r apps/redoc/site apps/resheet/site/redoc
-      # re/slide's playground is published under /reslide/.
       - run: vp run demo:build
         working-directory: apps/reslide
         env:
           VITE_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
-      - run: cp -r apps/reslide/site apps/resheet/site/reslide
+      # Site: pages/ at the root, re/sheet at /sheet/, re/doc at /doc/, re/slide at /slide/.
+      - run: |
+          mkdir _site
+          cp -r pages/. _site/
+          cp -r apps/resheet/site _site/sheet
+          cp -r apps/redoc/site _site/doc
+          cp -r apps/reslide/site _site/slide
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: apps/resheet/site
+          path: _site
 
   deploy:
     needs: build

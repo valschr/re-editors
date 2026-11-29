@@ -9,7 +9,8 @@ apps/
   redoc/     @valschr/redoc: agent-first document editor (re/doc; library, demo, docs)
   reslide/   @valschr/reslide: agent-first slide editor (re/slide; library, demo, docs)
 assets/      README media for resheet (published npm READMEs link to these URLs; keep the paths)
-.github/     CI (check, test, build) and the GitHub Pages deploy of the demos (resheet at /, redoc at /redoc/, reslide at /reslide/)
+.github/     CI (check, test, build) and the GitHub Pages deploy (pages/index.html at /, demos at /sheet/, /doc/, /slide/)
+pages/       the landing page of the GitHub Pages site
 vite.config.ts  workspace-wide staged checks, lint and format; per-app overrides use apps/<name>/** globs
 ```
 

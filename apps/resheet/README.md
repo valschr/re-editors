@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/valschr/resheet/main/assets/logo.svg" width="72" height="72" alt="">
+  <img src="https://raw.githubusercontent.com/valschr/re-editors/main/assets/logo.svg" width="72" height="72" alt="">
 </p>
 
 <h1 align="center">resheet</h1>
@@ -11,17 +11,17 @@
 </p>
 
 <p align="center">
-  <a href="https://valschr.github.io/resheet/"><strong>Live demo</strong></a> ·
+  <a href="https://valschr.github.io/re-editors/sheet/"><strong>Live demo</strong></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#operations">Operations</a> ·
   <a href="#agent-guide">Agent guide</a>
 </p>
 
 <p align="center">
-  <a href="https://valschr.github.io/resheet/"><img src="https://raw.githubusercontent.com/valschr/resheet/main/assets/demo.gif" width="900" alt="resheet demo: a formula typed with function autocomplete, an agent filtering and sorting the sheet, a row inserted from the right-click menu, and dark mode"></a>
+  <a href="https://valschr.github.io/re-editors/sheet/"><img src="https://raw.githubusercontent.com/valschr/re-editors/main/assets/demo.gif" width="900" alt="resheet demo: a formula typed with function autocomplete, an agent filtering and sorting the sheet, a row inserted from the right-click menu, and dark mode"></a>
 </p>
 
-<p align="center"><sub>22 seconds, recorded from the playground. <a href="https://github.com/valschr/resheet/raw/main/assets/demo.mp4">MP4 version</a>.</sub></p>
+<p align="center"><sub>22 seconds, recorded from the playground. <a href="https://github.com/valschr/re-editors/raw/main/assets/demo.mp4">MP4 version</a>.</sub></p>
 
 ## Why resheet
 
@@ -75,8 +75,8 @@ on the same sheet at the same time.
 
 <table>
   <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/valschr/resheet/main/assets/formulas.png" alt="Typing a formula: referenced cells are highlighted and matching functions are suggested"></td>
-    <td width="50%"><img src="https://raw.githubusercontent.com/valschr/resheet/main/assets/context-menu.png" alt="Right-click menu on a row number with insert, delete and clear actions"></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/valschr/re-editors/main/assets/formulas.png" alt="Typing a formula: referenced cells are highlighted and matching functions are suggested"></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/valschr/re-editors/main/assets/context-menu.png" alt="Right-click menu on a row number with insert, delete and clear actions"></td>
   </tr>
   <tr>
     <td align="center"><sub>Formula autocomplete and reference highlighting</sub></td>
@@ -85,13 +85,13 @@ on the same sheet at the same time.
 </table>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/valschr/resheet/main/assets/dark-agent.png" width="900" alt="Dark theme with the agent console: a filter on tag &quot;open&quot; and a sort by cost applied through JSON operations">
+  <img src="https://raw.githubusercontent.com/valschr/re-editors/main/assets/dark-agent.png" width="900" alt="Dark theme with the agent console: a filter on tag &quot;open&quot; and a sort by cost applied through JSON operations">
   <br><sub>Dark theme. The agent console applied a tag filter and a sort as JSON operations.</sub>
 </p>
 
 ## Try it
 
-The [live demo](https://valschr.github.io/resheet/) is the playground from [examples/demo](examples/demo):
+The [live demo](https://valschr.github.io/re-editors/sheet/) is the playground from [examples/demo](examples/demo):
 a task tracker and a budget with tags, formulas and a cross-tab reference, next
 to an agent console where you can paste operation batches, read ranges, view the
 snapshot and load 50,000 rows.

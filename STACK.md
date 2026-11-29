@@ -193,7 +193,9 @@ the tarball.
 - **Export formats for v1:** docx (redoc) and pptx (reslide), written in core
   with no dependencies, like resheet's xlsx export. PDF, Markdown and HTML
   export go in LATER.md.
-- **Repository:** the workspace stays in the `resheet` GitHub repo.
+- **Repository:** `valschr/re-editors` (owner, Nov 29 2026; renamed from `resheet`
+  when re/doc and re/slide joined). Demos: `valschr.github.io/re-editors/` with
+  `sheet/`, `doc/` and `slide/`.
 - **Addressing** (owner, Nov 28 2026, as proposed):
   - re/slide: slides and elements have stable ids the agent may choose; slides
     also accept a 1-based index. Slides use named layouts with placeholders;

@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="https://valschr.github.io/re-editors/slide/"><strong>Live demo</strong></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#operations">Operations</a> ·
   <a href="#reading-back-and-warnings">Reading back</a> ·
